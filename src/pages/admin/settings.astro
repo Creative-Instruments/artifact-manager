@@ -17,19 +17,39 @@ import {
 	saveBrandingSettings,
 	DEFAULT_FAVICON_URL,
 } from '@/lib/branding';
+import { robotsMetaContent, saveNoIndex } from '@/lib/robots';
 
 const envRecord = env as unknown as Record<string, unknown> & { DB?: D1Database };
 
 let error = '';
 let savedSuccess = false;
+const indexingSaved = Astro.url.searchParams.get('indexing') === 'saved';
+const noIndex = robotsMetaContent() !== null;
 
 if (Astro.request.method === 'POST') {
 	const formData = await Astro.request.formData();
-	const result = await saveBrandingSettings(env.DB, env.BUCKET, formData);
-	if (result.ok) {
-		savedSuccess = true;
+	if (formData.get('settings_form') === 'search-indexing') {
+		if (Astro.request.headers.get('Origin') !== Astro.url.origin) {
+			return new Response('Forbidden', { status: 403 });
+		}
+		const submitted = formData.get('noindex_enabled');
+		if (submitted !== null && submitted !== 'on') {
+			return new Response('Invalid search indexing setting', { status: 400 });
+		}
+		try {
+			await saveNoIndex(env.DB, submitted === 'on');
+			return Astro.redirect('/admin/settings?indexing=saved', 303);
+		} catch {
+			Astro.response.status = 500;
+			error = 'Couldn’t save the search indexing setting. Try again.';
+		}
 	} else {
-		error = result.error;
+		const result = await saveBrandingSettings(env.DB, env.BUCKET, formData);
+		if (result.ok) {
+			savedSuccess = true;
+		} else {
+			error = result.error;
+		}
 	}
 }
 
@@ -50,7 +70,7 @@ const customFaviconSet = branding.faviconUrl !== DEFAULT_FAVICON_URL;
 			<div>
 				<h1 class="text-3xl font-bold text-slate-900">Branding & Settings</h1>
 				<p class="text-sm text-slate-500">
-					Customize your application name, landing page copy, logo, and favicon.
+					Manage site branding and search visibility.
 				</p>
 			</div>
 		</div>
@@ -61,11 +81,49 @@ const customFaviconSet = branding.faviconUrl !== DEFAULT_FAVICON_URL;
 			</Alert>
 		)}
 
+		{indexingSaved && (
+			<Alert variant="info" class="bg-green-50 border-green-200 text-green-800 text-sm">
+				<CheckCircle2 class="w-4 h-4 mr-2 inline" /> Search indexing setting saved.
+			</Alert>
+		)}
+
 		{error && (
 			<Alert variant="destructive" class="text-sm">
 				{error}
 			</Alert>
 		)}
+
+		<Card>
+			<CardHeader>
+				<CardTitle>Search visibility</CardTitle>
+			</CardHeader>
+			<CardContent>
+				<form method="POST" class="space-y-4">
+					<input type="hidden" name="settings_form" value="search-indexing" />
+					<div class="flex items-start gap-3">
+						<input
+							type="checkbox"
+							role="switch"
+							id="noindex_enabled"
+							name="noindex_enabled"
+							value="on"
+							checked={noIndex}
+							aria-describedby="search-visibility-help"
+							class="mt-1 h-4 w-4 rounded border-slate-300"
+						/>
+						<div>
+							<label for="noindex_enabled" class="text-sm font-medium">
+								Keep this site out of search results
+							</label>
+							<p id="search-visibility-help" class="text-sm text-slate-600">
+								Search engines may list public links when this is off.
+							</p>
+						</div>
+					</div>
+					<Button type="submit">Save search setting</Button>
+				</form>
+			</CardContent>
+		</Card>
 
 		{hasAnyEnvOverride && (
 			<Alert variant="info" class="bg-amber-50 border-amber-200 text-amber-900 text-xs">

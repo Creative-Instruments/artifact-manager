@@ -36,7 +36,7 @@ https://github.com/user-attachments/assets/bbbdb2e4-90fa-4151-86cf-0d7c2fad3535
 | `/content/{slug}` & `/content/{slug}/*` | Public or Visitor Basic Auth | Serves presentation files from R2 under `content/{slug}/` |
 | `/admin` | Admin Session | Presentation dashboard (create, search, sort) |
 | `/admin/setup` | Public (First-Run Only) | One-time initial administrator + branding/logo/favicon setup wizard when `admins` has `0` rows (permanently locks once an admin is configured) |
-| `/admin/settings` | Admin Session | Update project branding settings and upload/replace/reset custom logo & favicon |
+| `/admin/settings` | Admin Session | Update project branding, logo, favicon, and search visibility |
 | `/admin/login` | Public (rate-limited) | Administrator login |
 | `/admin/logout` & `/admin/api/logout` | Admin Session | Ends admin session and redirects to `/admin/login` |
 | `/admin/presentations/{slug}` | Admin Session | Manage presentation files, folders, and visitor credentials |
@@ -44,6 +44,14 @@ https://github.com/user-attachments/assets/bbbdb2e4-90fa-4151-86cf-0d7c2fad3535
 | `/admin/api/generate-passphrase` | Admin Session | Generates a 3-word corporate passphrase for visitor access |
 | `/admin/api/v1/skill/presentations` | Bearer (`SKILL_API_TOKEN`) | `POST` to create a presentation and upload base64 files |
 | `/admin/api/v1/skill/presentations/{slug}` | Bearer (`SKILL_API_TOKEN`) | `PUT` to replace presentation metadata and all R2 files |
+
+---
+
+## Search visibility
+
+In **Admin → Settings → Search visibility**, select **Keep this site out of search results** and save to apply `noindex, nofollow` site-wide. The switch starts off, preserving existing indexing behavior until an admin opts in. Public links can still be opened directly, and presentation passwords continue to control access.
+
+For an existing deployment, apply the D1 migrations before deploying the Worker. Static asset requests pass through the Worker to pick up the current setting, and cached assets revalidate so their indexing headers can update.
 
 ---
 
