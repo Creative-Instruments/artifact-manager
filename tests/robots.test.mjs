@@ -59,8 +59,8 @@ test('revalidates cached assets and explicitly replaces their old robots policy'
 	assert.equal(revalidated.headers.get('X-Robots-Tag'), 'all');
 });
 
-test('keeps existing indexing behavior and saves either setting without disturbing branding', async () => {
-	const { loadNoIndex, saveNoIndex } = await import('../src/lib/robots.ts');
+test('defaults search visibility to off (noindex enabled) and saves either setting without disturbing branding', async () => {
+	const { loadNoIndex, readNoIndexSetting, saveNoIndex } = await import('../src/lib/robots.ts');
 	const sqlite = new DatabaseSync(':memory:');
 	try {
 		sqlite.exec(await readFile(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8'));
@@ -77,20 +77,39 @@ test('keeps existing indexing behavior and saves either setting without disturbi
 			},
 		};
 		assert.equal(await loadNoIndex(db), true, 'failed reads keep noindex enabled');
+		const beforeMigration = await readNoIndexSetting(db);
+		assert.equal(beforeMigration.ok, false);
+		assert.equal(beforeMigration.noIndex, true);
+
 		sqlite.exec(await readFile(new URL('../migrations/0002_search_indexing.sql', import.meta.url), 'utf8'));
-		assert.equal(await loadNoIndex(db), false, 'existing installations keep their indexing behavior');
+		assert.equal(await loadNoIndex(db), true, 'migrated settings default to noindex enabled');
+		assert.deepEqual(await readNoIndexSetting(db), { ok: true, noIndex: true });
+
+		sqlite.exec('DELETE FROM settings');
+		assert.equal(await loadNoIndex(db), true, 'an empty settings table defaults search visibility to off');
+
+		sqlite.exec(
+			"INSERT INTO settings (id, app_name) VALUES (1, 'Fresh brand') " +
+			'ON CONFLICT(id) DO UPDATE SET app_name = excluded.app_name'
+		);
+		assert.equal(await loadNoIndex(db), true, 'new branding rows default noindex_enabled to 1');
 
 		await saveNoIndex(db, false);
 		assert.equal(await loadNoIndex(db), false);
-		assert.equal(sqlite.prepare('SELECT app_name FROM settings').get().app_name, 'Existing brand');
+		assert.equal(sqlite.prepare('SELECT app_name FROM settings').get().app_name, 'Fresh brand');
+
+		sqlite.exec(
+			"INSERT INTO settings (id, app_name) VALUES (1, 'Updated brand') " +
+			'ON CONFLICT(id) DO UPDATE SET app_name = excluded.app_name'
+		);
+		assert.equal(await loadNoIndex(db), false, 'updating branding preserves explicit search visibility on');
 
 		await saveNoIndex(db, true);
 		assert.equal(await loadNoIndex(db), true);
 
 		sqlite.exec('DELETE FROM settings');
-		assert.equal(await loadNoIndex(db), false, 'an empty settings table leaves indexing enabled');
-		await saveNoIndex(db, true);
-		assert.equal(await loadNoIndex(db), true, 'an explicit choice is saved on fresh installs');
+		await saveNoIndex(db, false);
+		assert.equal(await loadNoIndex(db), false, 'an explicit opt-in is saved on fresh installs');
 	} finally {
 		sqlite.close();
 	}

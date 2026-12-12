@@ -49,7 +49,7 @@ https://github.com/user-attachments/assets/bbbdb2e4-90fa-4151-86cf-0d7c2fad3535
 
 ## Search visibility
 
-In **Admin → Settings → Search visibility**, select **Keep this site out of search results** and save to apply `noindex, nofollow` site-wide. The switch starts off, preserving existing indexing behavior until an admin opts in. Public links can still be opened directly, and presentation passwords continue to control access.
+Search visibility starts **off** by default (`noindex, nofollow` is applied site-wide on new deployments and after applying D1 migrations). To allow search engines to index public links, open **Admin → Settings → Search visibility**, enable **Allow search engines to index this site**, and save. Public links can always be opened directly, and presentation passwords continue to control access.
 
 For an existing deployment, apply the D1 migrations before deploying the Worker. Static asset requests pass through the Worker to pick up the current setting, and cached assets revalidate so their indexing headers can update.
 

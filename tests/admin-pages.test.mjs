@@ -46,12 +46,16 @@ test('Middleware, AdminLayout, login, setup, settings, dashboard, and presentati
 	const settings = fs.readFileSync(path.join(rootDir, 'src/pages/admin/settings.astro'), 'utf8');
 	assert.match(settings, /loadBrandingConfig/);
 	assert.match(settings, /saveBrandingSettings/);
+	assert.match(settings, /readNoIndexSetting/);
+	assert.match(settings, /saveNoIndex/);
 	assert.match(settings, /enctype="multipart\/form-data"/);
+	assert.match(settings, /name="search_visibility"/);
 	assert.match(settings, /name="logo_file"/);
 	assert.match(settings, /name="favicon_file"/);
 	assert.match(settings, /name="clear_logo"/);
 	assert.match(settings, /name="clear_favicon"/);
 	assert.match(settings, /envOverrides/);
+	assert.doesNotMatch(settings, /Astro\.request\.headers\.get\('Origin'\)\s*!==\s*Astro\.url\.origin/);
 	assert.doesNotMatch(settings, /\bclassName="/);
 
 	const dashboard = fs.readFileSync(path.join(rootDir, 'src/pages/admin/index.astro'), 'utf8');

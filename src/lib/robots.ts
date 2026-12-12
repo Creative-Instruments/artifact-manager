@@ -11,15 +11,30 @@ export function robotsMetaContent(): string | null {
 	return requestPolicy.getStore() === true ? ROBOTS_DIRECTIVES : null;
 }
 
-export async function loadNoIndex(db: Pick<D1Database, 'prepare'>): Promise<boolean> {
+export type NoIndexReadResult =
+	| { ok: true; noIndex: boolean }
+	| { ok: false; noIndex: true; error: string };
+
+export async function readNoIndexSetting(db: Pick<D1Database, 'prepare'>): Promise<NoIndexReadResult> {
 	try {
 		const row = await db.prepare('SELECT noindex_enabled FROM settings WHERE id = 1')
 			.first<{ noindex_enabled: number }>();
-		return row?.noindex_enabled === 1;
+		return {
+			ok: true,
+			noIndex: row == null ? true : row.noindex_enabled !== 0,
+		};
 	} catch {
 		// Preserve noindex if the settings database is unavailable.
-		return true;
+		return {
+			ok: false,
+			noIndex: true,
+			error: 'Could not read the search visibility setting from the database. Ensure all D1 migrations have been applied.',
+		};
 	}
+}
+
+export async function loadNoIndex(db: Pick<D1Database, 'prepare'>): Promise<boolean> {
+	return (await readNoIndexSetting(db)).noIndex;
 }
 
 export async function saveNoIndex(db: Pick<D1Database, 'prepare'>, enabled: boolean): Promise<void> {

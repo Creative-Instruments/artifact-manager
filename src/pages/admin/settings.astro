@@ -17,31 +17,27 @@ import {
 	saveBrandingSettings,
 	DEFAULT_FAVICON_URL,
 } from '@/lib/branding';
-import { robotsMetaContent, saveNoIndex } from '@/lib/robots';
+import { readNoIndexSetting, saveNoIndex } from '@/lib/robots';
 
 const envRecord = env as unknown as Record<string, unknown> & { DB?: D1Database };
 
 let error = '';
 let savedSuccess = false;
 const indexingSaved = Astro.url.searchParams.get('indexing') === 'saved';
-const noIndex = robotsMetaContent() !== null;
 
 if (Astro.request.method === 'POST') {
 	const formData = await Astro.request.formData();
 	if (formData.get('settings_form') === 'search-indexing') {
-		if (Astro.request.headers.get('Origin') !== Astro.url.origin) {
-			return new Response('Forbidden', { status: 403 });
-		}
-		const submitted = formData.get('noindex_enabled');
+		const submitted = formData.get('search_visibility');
 		if (submitted !== null && submitted !== 'on') {
-			return new Response('Invalid search indexing setting', { status: 400 });
+			return new Response('Invalid search visibility setting', { status: 400 });
 		}
 		try {
-			await saveNoIndex(env.DB, submitted === 'on');
+			await saveNoIndex(env.DB, submitted !== 'on');
 			return Astro.redirect('/admin/settings?indexing=saved', 303);
 		} catch {
 			Astro.response.status = 500;
-			error = 'Couldn’t save the search indexing setting. Try again.';
+			error = 'Couldn’t save the search visibility setting. Try again.';
 		}
 	} else {
 		const result = await saveBrandingSettings(env.DB, env.BUCKET, formData);
@@ -54,6 +50,11 @@ if (Astro.request.method === 'POST') {
 }
 
 const branding = await loadBrandingConfig(envRecord, Astro.url);
+const noIndexState = await readNoIndexSetting(env.DB);
+const noIndex = noIndexState.noIndex;
+if (!noIndexState.ok && !error) {
+	error = noIndexState.error;
+}
 const envOverrides = branding.envOverrides;
 const hasAnyEnvOverride = Object.values(envOverrides).some(Boolean);
 const customFaviconSet = branding.faviconUrl !== DEFAULT_FAVICON_URL;
@@ -83,7 +84,7 @@ const customFaviconSet = branding.faviconUrl !== DEFAULT_FAVICON_URL;
 
 		{indexingSaved && (
 			<Alert variant="info" class="bg-green-50 border-green-200 text-green-800 text-sm">
-				<CheckCircle2 class="w-4 h-4 mr-2 inline" /> Search indexing setting saved.
+				<CheckCircle2 class="w-4 h-4 mr-2 inline" /> Search visibility setting saved.
 			</Alert>
 		)}
 
@@ -104,19 +105,19 @@ const customFaviconSet = branding.faviconUrl !== DEFAULT_FAVICON_URL;
 						<input
 							type="checkbox"
 							role="switch"
-							id="noindex_enabled"
-							name="noindex_enabled"
+							id="search_visibility"
+							name="search_visibility"
 							value="on"
-							checked={noIndex}
+							checked={!noIndex}
 							aria-describedby="search-visibility-help"
 							class="mt-1 h-4 w-4 rounded border-slate-300"
 						/>
 						<div>
-							<label for="noindex_enabled" class="text-sm font-medium">
-								Keep this site out of search results
+							<label for="search_visibility" class="text-sm font-medium">
+								Allow search engines to index this site
 							</label>
 							<p id="search-visibility-help" class="text-sm text-slate-600">
-								Search engines may list public links when this is off.
+								Off by default. When off, pages send noindex, nofollow so search engines do not list public links. Direct links and presentation passwords continue to work normally.
 							</p>
 						</div>
 					</div>
