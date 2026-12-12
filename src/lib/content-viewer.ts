@@ -1,4 +1,5 @@
-import { loadBrandingConfig, renderAccessDeniedHtml } from './branding.ts';
+import { loadBrandingConfig, renderAccessDeniedHtml, renderExpiredHtml } from './branding.ts';
+import { isPresentationExpired } from './presentation-expiration.ts';
 import {
 	parseBasicAuth,
 	timingSafeEqualStrings,
@@ -78,6 +79,16 @@ function unauthorizedResponse(accessDeniedHtml: string): Response {
 	});
 }
 
+function expiredResponse(expiredHtml: string): Response {
+	return new Response(expiredHtml, {
+		status: 410,
+		headers: {
+			'Content-Type': 'text/html; charset=utf-8',
+			'Cache-Control': 'no-store',
+		},
+	});
+}
+
 export async function handleContentRequest(
 	request: Request,
 	env: { DB: D1Database; BUCKET: R2Bucket } & Record<string, unknown>
@@ -93,13 +104,21 @@ export async function handleContentRequest(
 	const branding = await loadBrandingConfig(env, url);
 	const accessDeniedHtml = renderAccessDeniedHtml(branding);
 
-	let presentation: { username: string | null; password: string | null } | null = null;
+	let presentation: {
+		username: string | null;
+		password: string | null;
+		expires_at?: string | null;
+	} | null = null;
 	try {
 		presentation = await env.DB.prepare(
-			'SELECT username, password FROM presentations WHERE slug = ?'
+			'SELECT username, password, expires_at FROM presentations WHERE slug = ?'
 		)
 			.bind(slug)
-			.first<{ username: string | null; password: string | null }>();
+			.first<{
+				username: string | null;
+				password: string | null;
+				expires_at?: string | null;
+			}>();
 	} catch {
 		return new Response('Service Unavailable', { status: 503 });
 	}
@@ -133,6 +152,10 @@ export async function handleContentRequest(
 		}
 	}
 
+	if (isPresentationExpired(presentation.expires_at)) {
+		return expiredResponse(renderExpiredHtml(branding));
+	}
+
 	const isSlugRoot = /^\/content\/[^/]+\/?$/.test(url.pathname);
 	const r2Key = isSlugRoot ? `content/${slug}/index.html` : url.pathname.slice(1);
 	if (
@@ -155,7 +178,9 @@ export async function handleContentRequest(
 	} else {
 		headers.set('Content-Type', inferContentType(r2Key));
 	}
-	if (object.httpMetadata?.cacheControl) {
+	if (typeof presentation.expires_at === 'string' && presentation.expires_at.trim().length > 0) {
+		headers.set('Cache-Control', 'private, no-store');
+	} else if (object.httpMetadata?.cacheControl) {
 		headers.set('Cache-Control', object.httpMetadata.cacheControl);
 	}
 	if (object.httpEtag) {

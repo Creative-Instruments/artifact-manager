@@ -7,6 +7,7 @@ import {
 	saveBrandingSettings,
 	handleBrandingAssetRequest,
 	renderAccessDeniedHtml,
+	renderExpiredHtml,
 	sanitizeHttpUrl,
 } from '../src/lib/branding.ts';
 
@@ -374,4 +375,13 @@ test('sanitizeHttpUrl and renderAccessDeniedHtml block javascript: URLs, escape 
 	assert.match(html, /&lt;script&gt;alert\(&quot;xss&quot;\)&lt;\/script&gt;/);
 	assert.match(html, /Bad &quot;Org&quot; &amp; Co/);
 	assert.match(html, /<link rel="icon" href="\/branding\/favicon\?v=42">/);
+
+	const expiredHtml = renderExpiredHtml(cfg);
+	assert.doesNotMatch(expiredHtml, /<script>/);
+	assert.doesNotMatch(expiredHtml, /javascript:/);
+	assert.match(expiredHtml, /<title>Presentation Expired \|/);
+	assert.match(expiredHtml, /<h1>Presentation Expired<\/h1>/);
+	assert.match(expiredHtml, /&lt;script&gt;alert\(&quot;xss&quot;\)&lt;\/script&gt;/);
+	assert.match(expiredHtml, /Bad &quot;Org&quot; &amp; Co/);
+	assert.match(expiredHtml, /<link rel="icon" href="\/branding\/favicon\?v=42">/);
 });

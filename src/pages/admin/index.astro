@@ -8,7 +8,14 @@ import { Button } from '@/components/starwind/button/index.ts';
 import { Input } from '@/components/starwind/input/index.ts';
 import { Alert } from '@/components/starwind/alert/index.ts';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/starwind/table/index.ts';
-import { Plus, Settings, ExternalLink } from 'lucide-astro';
+import { Plus, Settings, ExternalLink, ClockAlert } from 'lucide-astro';
+import ExpirationPicker from '@/components/ExpirationPicker.astro';
+import {
+	isPresentationExpired,
+	resolveExpirationFormData,
+	formatExpirationDisplay,
+	type ExpirationPreset,
+} from '@/lib/presentation-expiration';
 
 const db = env.DB;
 const branding = await loadBrandingConfig(
@@ -17,6 +24,11 @@ const branding = await loadBrandingConfig(
 );
 
 let createError = '';
+let createName = '';
+let createSlug = '';
+let createPreset: ExpirationPreset = 'none';
+let createDate = '';
+let createExpirationError = false;
 
 if (Astro.request.method === 'POST') {
 	const formData = await Astro.request.formData();
@@ -25,17 +37,38 @@ if (Astro.request.method === 'POST') {
 	if (action === 'create') {
 		const nameRaw = formData.get('name');
 		const slugRaw = formData.get('slug');
-		const name = typeof nameRaw === 'string' ? nameRaw.trim() : '';
-		const slugCheck = validatePresentationSlug(typeof slugRaw === 'string' ? slugRaw : '');
-		if (!name) {
+		const presetRaw = formData.get('expiration_preset');
+		const dateRaw = formData.get('expiration_date');
+
+		createName = typeof nameRaw === 'string' ? nameRaw.trim() : '';
+		createSlug = typeof slugRaw === 'string' ? slugRaw : '';
+		if (
+			presetRaw === 'none' ||
+			presetRaw === '24h' ||
+			presetRaw === '7d' ||
+			presetRaw === '30d' ||
+			presetRaw === '90d' ||
+			presetRaw === 'custom'
+		) {
+			createPreset = presetRaw;
+		}
+		createDate = typeof dateRaw === 'string' ? dateRaw : '';
+
+		const slugCheck = validatePresentationSlug(createSlug);
+		const expResult = resolveExpirationFormData(formData);
+		if (!createName) {
 			createError = 'Display name is required.';
 		} else if (!slugCheck.ok) {
 			createError = slugCheck.error;
+		} else if (!expResult.ok) {
+			createError = expResult.error;
+			createExpirationError = true;
 		} else {
 			try {
 				const now = new Date().toISOString();
-				await db.prepare('INSERT INTO presentations (slug, name, uploaded_at) VALUES (?, ?, ?)')
-					.bind(slugCheck.slug, name, now)
+				await db
+					.prepare('INSERT INTO presentations (slug, name, uploaded_at, expires_at) VALUES (?, ?, ?, ?)')
+					.bind(slugCheck.slug, createName, now, expResult.expiresAt)
 					.run();
 				return Astro.redirect(`/admin/presentations/${slugCheck.slug}`);
 			} catch (e: any) {
@@ -47,6 +80,10 @@ if (Astro.request.method === 'POST') {
 }
 
 const presentations = await db.prepare("SELECT * FROM presentations ORDER BY COALESCE(uploaded_at, '') DESC, name ASC").all();
+const nowDate = new Date();
+const expiredCount = presentations.results.filter((p: any) =>
+	isPresentationExpired(typeof p.expires_at === 'string' ? p.expires_at : null, nowDate)
+).length;
 
 function formatDate(isoString: string | null | undefined): string {
 	if (!isoString) return '—';
@@ -68,7 +105,14 @@ function formatDate(isoString: string | null | undefined): string {
 	<div class="flex flex-col gap-8">
 		<div class="flex justify-between items-center">
 			<div>
-				<h1 class="text-3xl font-bold text-slate-900">Presentations</h1>
+				<div class="flex flex-wrap items-center gap-3">
+					<h1 class="text-3xl font-bold text-slate-900">Presentations</h1>
+					{expiredCount > 0 && (
+						<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800 border border-red-200">
+							<ClockAlert class="w-3.5 h-3.5" aria-hidden="true" /> {expiredCount} expired
+						</span>
+					)}
+				</div>
 				<p class="text-slate-500">Manage your HTML-based presentations</p>
 			</div>
 		</div>
@@ -81,12 +125,13 @@ function formatDate(isoString: string | null | undefined): string {
 			<CardContent>
 				<form method="POST" class="space-y-4">
 					<input type="hidden" name="action" value="create" />
-					<div class="grid gap-4 md:grid-cols-[1fr_1fr_auto]">
+					<div class="grid gap-4 md:grid-cols-3 lg:grid-cols-[1fr_1fr_1fr_auto] lg:items-start">
 						<div class="space-y-2 min-w-0">
 							<label for="name" class="text-sm font-medium">Display Name</label>
 							<Input
 								id="name"
 								name="name"
+								value={createName}
 								placeholder="e.g., Q1 Marketing Plan"
 								required
 								data-1p-ignore="true"
@@ -101,14 +146,21 @@ function formatDate(isoString: string | null | undefined): string {
 							<Input
 								id="slug"
 								name="slug"
+								value={createSlug}
 								placeholder="e.g., q1-marketing"
 								pattern="[a-z0-9]+(-[a-z0-9]+)*"
 								title="Lowercase letters, numbers, and hyphens only"
 								required
 							/>
 						</div>
-						<div class="w-full md:w-auto md:self-end">
-							<Button type="submit" class="w-full md:w-auto">
+						<ExpirationPicker
+							idPrefix="create"
+							selectedPreset={createPreset}
+							selectedDate={createDate}
+							hasError={createExpirationError}
+						/>
+						<div class="w-full md:col-span-3 lg:col-span-1 lg:w-auto lg:pt-7">
+							<Button type="submit" class="w-full lg:w-auto">
 								<Plus class="w-4 h-4 mr-2" /> Create Presentation
 							</Button>
 						</div>
@@ -128,7 +180,7 @@ function formatDate(isoString: string | null | undefined): string {
 					<label for="search-input" class="sr-only">Search presentations</label>
 					<Input
 						id="search-input"
-						placeholder="Search by name, slug, or protection status..."
+						placeholder="Search by name, slug, protection, or expired..."
 						class="w-full"
 						autocomplete="off"
 					/>
@@ -151,6 +203,11 @@ function formatDate(isoString: string | null | undefined): string {
 								Uploaded <span class="sort-icon text-slate-700 font-mono text-xs">▼</span>
 							</span>
 						</TableHead>
+						<TableHead class="select-none cursor-pointer group" id="th-expires">
+							<span class="flex items-center gap-1">
+								Expires <span class="sort-icon text-slate-400 group-hover:text-slate-600 font-mono text-xs">↕</span>
+							</span>
+						</TableHead>
 						<TableHead class="select-none cursor-pointer group" id="th-protection">
 							<span class="flex items-center gap-1">
 								Protection <span class="sort-icon text-slate-400 group-hover:text-slate-600 font-mono text-xs">↕</span>
@@ -160,59 +217,98 @@ function formatDate(isoString: string | null | undefined): string {
 					</TableRow>
 				</TableHeader>
 				<TableBody>
-					{presentations.results.map((p: any) => (
-						<TableRow key={p.slug} class="presentation-row" data-presentation-row="true" data-name={p.name.toLowerCase()} data-slug={p.slug.toLowerCase()} data-uploaded={p.uploaded_at || ''} data-protection={(p.username && p.password ? 'protected' : p.username ? 'needs password' : 'public')}>
-							<TableCell class="font-medium pl-0 max-w-[180px] sm:max-w-[220px] md:max-w-[260px]">
-								<span class="block truncate cursor-default" title={p.name}>{p.name}</span>
-							</TableCell>
-							<TableCell class="max-w-[140px] sm:max-w-[180px] md:max-w-[220px]">
-								<span class="block truncate cursor-default font-mono text-xs text-slate-600" title={p.slug}>{p.slug}</span>
-							</TableCell>
-							<TableCell class="text-slate-500 text-sm whitespace-nowrap">
-								<time class="upload-date" datetime={p.uploaded_at} title={p.uploaded_at}>{formatDate(p.uploaded_at)}</time>
-							</TableCell>
-							<TableCell>
-								{p.username && p.password ? (
-									<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
-										Protected
-									</span>
-								) : p.username ? (
-									<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-900 border border-yellow-200">
-										Needs password
-									</span>
-								) : (
-									<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
-										Public
-									</span>
-								)}
-							</TableCell>
-							<TableCell class="text-right flex justify-end gap-2 pr-0">
-								<a href={`/admin/presentations/${p.slug}`}>
-									<Button variant="outline" size="sm">
-										<Settings class="w-4 h-4 mr-2" /> Manage
-									</Button>
-								</a>
-								<a
-									href={`${branding.publicContentBaseUrl}/content/${p.slug}/`}
-									target="_blank"
-									rel="noopener noreferrer"
-								>
-									<Button variant="ghost" size="sm">
-										<ExternalLink class="w-4 h-4 mr-2" /> View
-									</Button>
-								</a>
-							</TableCell>
-						</TableRow>
-					))}
+					{presentations.results.map((p: any) => {
+						const expiresAt = typeof p.expires_at === 'string' && p.expires_at.trim().length > 0 ? p.expires_at.trim() : null;
+						const expired = isPresentationExpired(expiresAt, nowDate);
+						return (
+							<TableRow
+								key={p.slug}
+								class={expired ? 'presentation-row bg-red-50/70 hover:bg-red-50 border-l-4 border-l-red-500' : 'presentation-row'}
+								data-presentation-row="true"
+								data-name={p.name.toLowerCase()}
+								data-slug={p.slug.toLowerCase()}
+								data-uploaded={p.uploaded_at || ''}
+								data-expires={expiresAt || ''}
+								data-expired={expired ? 'expired' : 'active'}
+								data-protection={(p.username && p.password ? 'protected' : p.username ? 'needs password' : 'public')}
+							>
+								<TableCell class={expired ? 'font-medium pl-0 max-w-[180px] sm:max-w-[220px] md:max-w-[260px] text-slate-600' : 'font-medium pl-0 max-w-[180px] sm:max-w-[220px] md:max-w-[260px]'}>
+									<span class="block truncate cursor-default" title={p.name}>{p.name}</span>
+								</TableCell>
+								<TableCell class="max-w-[140px] sm:max-w-[180px] md:max-w-[220px]">
+									<span class="block truncate cursor-default font-mono text-xs text-slate-600" title={p.slug}>{p.slug}</span>
+								</TableCell>
+								<TableCell class="text-slate-500 text-sm whitespace-nowrap">
+									<time class="upload-date" datetime={p.uploaded_at} title={p.uploaded_at}>{formatDate(p.uploaded_at)}</time>
+								</TableCell>
+								<TableCell class="text-sm whitespace-nowrap">
+									{expired ? (
+										<div class="inline-flex flex-wrap items-center gap-1.5">
+											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800 border border-red-200">
+												<ClockAlert class="w-3 h-3" aria-hidden="true" /> Expired
+											</span>
+											{expiresAt && (
+												<time class="expiration-date text-xs text-red-700" datetime={expiresAt} title={expiresAt}>
+													{formatExpirationDisplay(expiresAt)}
+												</time>
+											)}
+										</div>
+									) : expiresAt ? (
+										<time class="expiration-date text-slate-700 text-sm" datetime={expiresAt} title={expiresAt}>
+											{formatExpirationDisplay(expiresAt)}
+										</time>
+									) : (
+										<span class="text-slate-400 text-sm">None</span>
+									)}
+								</TableCell>
+								<TableCell>
+									{p.username && p.password ? (
+										<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
+											Protected
+										</span>
+									) : p.username ? (
+										<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-900 border border-yellow-200">
+											Needs password
+										</span>
+									) : (
+										<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
+											Public
+										</span>
+									)}
+								</TableCell>
+								<TableCell class="text-right flex justify-end gap-2 pr-0">
+									<a href={`/admin/presentations/${p.slug}`}>
+										<Button variant="outline" size="sm">
+											<Settings class="w-4 h-4 mr-2" /> Manage
+										</Button>
+									</a>
+									<a
+										href={`${branding.publicContentBaseUrl}/content/${p.slug}/`}
+										target="_blank"
+										rel="noopener noreferrer"
+									>
+										<Button
+											variant="ghost"
+											size="sm"
+											class={expired ? 'text-slate-400' : ''}
+											title={expired ? 'This presentation has expired' : undefined}
+										>
+											<ExternalLink class="w-4 h-4 mr-2" /> View
+										</Button>
+									</a>
+								</TableCell>
+							</TableRow>
+						);
+					})}
 					{presentations.results.length === 0 && (
 						<TableRow>
-							<TableCell colspan={5} class="text-center py-8 text-slate-500">
+							<TableCell colspan={6} class="text-center py-8 text-slate-500">
 								No presentations found. Create your first one above!
 							</TableCell>
 						</TableRow>
 					)}
 					<TableRow id="no-search-results" style="display: none;">
-						<TableCell colspan={5} class="text-center py-8 text-slate-500 italic">
+						<TableCell colspan={6} class="text-center py-8 text-slate-500 italic">
 							No presentations match your search.
 						</TableCell>
 					</TableRow>
@@ -278,6 +374,50 @@ function formatDate(isoString: string | null | undefined): string {
 					el.textContent = friendlyStr;
 					el.setAttribute('title', `${d.toLocaleString()} (${d.toISOString()})`);
 				});
+
+				const expirationElements = document.querySelectorAll('.expiration-date');
+				expirationElements.forEach(el => {
+					const datetimeStr = el.getAttribute('datetime');
+					if (!datetimeStr) return;
+
+					const d = new Date(datetimeStr);
+					if (isNaN(d.getTime())) return;
+
+					const timeStr = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+					const isToday = d.getFullYear() === now.getFullYear() &&
+						d.getMonth() === now.getMonth() &&
+						d.getDate() === now.getDate();
+
+					const yesterday = new Date(now);
+					yesterday.setDate(now.getDate() - 1);
+					const isYesterday = d.getFullYear() === yesterday.getFullYear() &&
+						d.getMonth() === yesterday.getMonth() &&
+						d.getDate() === yesterday.getDate();
+
+					const tomorrow = new Date(now);
+					tomorrow.setDate(now.getDate() + 1);
+					const isTomorrow = d.getFullYear() === tomorrow.getFullYear() &&
+						d.getMonth() === tomorrow.getMonth() &&
+						d.getDate() === tomorrow.getDate();
+
+					let friendlyStr = '';
+					if (isToday) {
+						friendlyStr = `Today at ${timeStr}`;
+					} else if (isTomorrow) {
+						friendlyStr = `Tomorrow at ${timeStr}`;
+					} else if (isYesterday) {
+						friendlyStr = `Yesterday at ${timeStr}`;
+					} else if (d.getFullYear() === now.getFullYear()) {
+						const dateStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+						friendlyStr = `${dateStr} at ${timeStr}`;
+					} else {
+						const dateStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+						friendlyStr = `${dateStr} at ${timeStr}`;
+					}
+
+					el.textContent = friendlyStr;
+					el.setAttribute('title', `${d.toLocaleString()} (${d.toISOString()})`);
+				});
 			}
 
 			enhanceDates();
@@ -299,8 +439,9 @@ function formatDate(isoString: string | null | undefined): string {
 						const name = row.getAttribute('data-name') || '';
 						const slug = row.getAttribute('data-slug') || '';
 						const protection = row.getAttribute('data-protection') || '';
+						const expiredStatus = row.getAttribute('data-expired') || '';
 
-						const match = name.includes(query) || slug.includes(query) || protection.includes(query);
+						const match = name.includes(query) || slug.includes(query) || protection.includes(query) || expiredStatus.includes(query);
 						if (match) {
 							row.style.display = '';
 							visibleCount++;
@@ -327,6 +468,7 @@ function formatDate(isoString: string | null | undefined): string {
 				{ id: 'th-name', attr: 'data-name', type: 'string' },
 				{ id: 'th-slug', attr: 'data-slug', type: 'string' },
 				{ id: 'th-uploaded', attr: 'data-uploaded', type: 'date' },
+				{ id: 'th-expires', attr: 'data-expires', type: 'date' },
 				{ id: 'th-protection', attr: 'data-protection', type: 'string' }
 			];
 

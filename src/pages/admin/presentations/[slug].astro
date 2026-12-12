@@ -32,7 +32,17 @@ import {
 	Eye,
 	EyeOff,
 	Copy,
+	CalendarClock,
+	ClockAlert,
 } from 'lucide-astro';
+import ExpirationPicker from '@/components/ExpirationPicker.astro';
+import {
+	isPresentationExpired,
+	resolveExpirationFormData,
+	formatExpirationDisplay,
+	formatUtcDateInputValue,
+	type ExpirationPreset,
+} from '@/lib/presentation-expiration';
 
 const { slug } = Astro.params;
 const db = env.DB;
@@ -48,6 +58,7 @@ let folderFormError = '';
 let usernameFormError = '';
 let renameFormError = '';
 let deleteFormError = '';
+let expirationFormError = '';
 
 if (!isAllowedSlugParam(slug)) {
 	return Astro.redirect('/admin');
@@ -69,6 +80,14 @@ const displayName =
 	typeof pres.name === 'string' ? pres.name : String(pres.name ?? '');
 const presentationSlug = typeof slug === 'string' ? slug : '';
 const publicPresentationViewUrl = `${branding.publicContentBaseUrl}/content/${presentationSlug}/`;
+
+const expiresAtStr =
+	typeof pres.expires_at === 'string' && pres.expires_at.trim().length > 0
+		? pres.expires_at.trim()
+		: null;
+const isExpired = isPresentationExpired(expiresAtStr);
+let expirationPreset: ExpirationPreset = expiresAtStr ? 'custom' : 'none';
+let expirationDate = formatUtcDateInputValue(expiresAtStr);
 
 function publicFileUrl(slugForUrl: string, relativePath: string): string {
 	const encodedPath = relativePath
@@ -112,6 +131,33 @@ if (Astro.request.method === 'POST') {
 			nameFormError = 'Display name cannot be empty.';
 		} else {
 			await db.prepare('UPDATE presentations SET name = ? WHERE slug = ?').bind(name, slug).run();
+			return Astro.redirect(`/admin/presentations/${slug}`);
+		}
+	}
+
+	if (action === 'update-expiration') {
+		const presetRaw = formData.get('expiration_preset');
+		const dateRaw = formData.get('expiration_date');
+		if (
+			presetRaw === 'none' ||
+			presetRaw === '24h' ||
+			presetRaw === '7d' ||
+			presetRaw === '30d' ||
+			presetRaw === '90d' ||
+			presetRaw === 'custom'
+		) {
+			expirationPreset = presetRaw;
+		}
+		expirationDate = typeof dateRaw === 'string' ? dateRaw : '';
+
+		const expResult = resolveExpirationFormData(formData);
+		if (!expResult.ok) {
+			expirationFormError = expResult.error;
+		} else {
+			await db
+				.prepare('UPDATE presentations SET expires_at = ? WHERE slug = ?')
+				.bind(expResult.expiresAt, slug)
+				.run();
 			return Astro.redirect(`/admin/presentations/${slug}`);
 		}
 	}
@@ -269,8 +315,15 @@ const files = objects.objects
 					</Button>
 				</a>
 				<div class="min-w-0">
-					<h1 class="text-3xl font-bold text-slate-900">{displayName}</h1>
-					<p class="text-sm text-slate-500 mt-1">Edit the display name, files, and protection below.</p>
+					<div class="flex flex-wrap items-center gap-3">
+						<h1 class="text-3xl font-bold text-slate-900">{displayName}</h1>
+						{isExpired && (
+							<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-800 border border-red-200">
+								<ClockAlert class="w-3.5 h-3.5" aria-hidden="true" /> Expired
+							</span>
+						)}
+					</div>
+					<p class="text-sm text-slate-500 mt-1">Edit the display name, files, expiration, and protection below.</p>
 				</div>
 			</div>
 			<a
@@ -284,6 +337,19 @@ const files = objects.objects
 				</Button>
 			</a>
 		</div>
+
+		{isExpired && expiresAtStr && (
+			<Alert variant="error" class="text-sm flex items-start gap-2.5">
+				<ClockAlert class="w-4 h-4 mt-0.5 shrink-0 text-red-700" aria-hidden="true" />
+				<div>
+					This presentation expired on{' '}
+					<time class="expiration-date font-medium" datetime={expiresAtStr} title={expiresAtStr}>
+						{formatExpirationDisplay(expiresAtStr)}
+					</time>
+					. Visitors attempting to view it receive an expired notice (HTTP 410). Update the expiration below to restore access.
+				</div>
+			</Alert>
+		)}
 
 		<div class="grid grid-cols-1 md:grid-cols-3 gap-6">
 			<!-- Protection Settings -->
@@ -420,6 +486,55 @@ const files = objects.objects
 								</form>
 							)}
 						</div>
+					</CardContent>
+				</Card>
+
+				<Card class={isExpired ? 'border-red-200 bg-red-50/30' : ''}>
+					<CardHeader>
+						<CardTitle class="inline-flex w-full min-w-0 flex-row flex-nowrap items-center gap-2 text-lg">
+							<CalendarClock class="w-5 h-5 shrink-0" aria-hidden="true" />
+							<span class="min-w-0 leading-snug">Expiration</span>
+						</CardTitle>
+						<CardDescription>Control when visitor access to this presentation expires</CardDescription>
+					</CardHeader>
+					<CardContent class="space-y-4">
+						{!expiresAtStr ? (
+							<p class="text-xs text-slate-600">
+								No expiration set. This presentation stays accessible indefinitely.
+							</p>
+						) : isExpired ? (
+							<div class="flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+								<span class="inline-flex items-center gap-1 font-semibold">
+									<ClockAlert class="w-3.5 h-3.5" aria-hidden="true" /> Expired on
+								</span>
+								<time class="expiration-date font-medium" datetime={expiresAtStr} title={expiresAtStr}>
+									{formatExpirationDisplay(expiresAtStr)}
+								</time>
+							</div>
+						) : (
+							<div class="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+								Expires on{' '}
+								<time class="expiration-date font-medium text-slate-900" datetime={expiresAtStr} title={expiresAtStr}>
+									{formatExpirationDisplay(expiresAtStr)}
+								</time>
+							</div>
+						)}
+						<form method="POST" class="space-y-4">
+							<input type="hidden" name="action" value="update-expiration" />
+							<ExpirationPicker
+								idPrefix="manage"
+								selectedPreset={expirationPreset}
+								selectedDate={expirationDate}
+								currentExpiresAt={expiresAtStr}
+								hasError={Boolean(expirationFormError)}
+							/>
+							{expirationFormError && (
+								<Alert variant="error" class="text-sm">
+									{expirationFormError}
+								</Alert>
+							)}
+							<Button type="submit" class="w-full">Save expiration</Button>
+						</form>
 					</CardContent>
 				</Card>
 
@@ -984,5 +1099,25 @@ const files = objects.objects
 				if (input instanceof HTMLInputElement) input.focus();
 			}
 		});
+
+		function enhanceDetailExpirationDates() {
+			document.querySelectorAll('.expiration-date').forEach((el) => {
+				const datetimeStr = el.getAttribute('datetime');
+				if (!datetimeStr) return;
+				const d = new Date(datetimeStr);
+				if (Number.isNaN(d.getTime())) return;
+				const dateStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+				const timeStr = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+				el.textContent = `${dateStr} at ${timeStr}`;
+				el.setAttribute('title', `${d.toLocaleString()} (${d.toISOString()})`);
+			});
+		}
+
+		if (document.readyState === 'loading') {
+			document.addEventListener('DOMContentLoaded', enhanceDetailExpirationDates);
+		} else {
+			enhanceDetailExpirationDates();
+		}
+		document.addEventListener('astro:page-load', enhanceDetailExpirationDates);
 	</script>
 </Layout>

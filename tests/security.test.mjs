@@ -17,7 +17,10 @@ import {
 	authenticateAdminLogin,
 } from '../src/lib/admin-auth.ts';
 import { verifySkillApiBearer } from '../src/lib/skill-api-auth.ts';
-import { parseCreateSkillPresentationBody } from '../src/lib/skill-presentations-payload.ts';
+import {
+	parseCreateSkillPresentationBody,
+	parseUpdateSkillPresentationBody,
+} from '../src/lib/skill-presentations-payload.ts';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -100,6 +103,66 @@ test('verifySkillApiBearer and parseCreateSkillPresentationBody validate Bearer 
 		files: [{ path: 'index.html', data: btoa('<html></html>'), contentType: 'text/html' }],
 	});
 	assert.equal(parsed.ok, true);
+	if (parsed.ok) {
+		assert.equal(parsed.value.expiresAt, null);
+	}
+
+	const futureIso = new Date(Date.now() + 86_400_000).toISOString();
+	const parsedWithExp = await parseCreateSkillPresentationBody({
+		slug: 'demo-deck-exp',
+		name: 'Demo Deck Expiring',
+		access: { mode: 'public' },
+		expiresAt: futureIso,
+		files: [],
+	});
+	assert.equal(parsedWithExp.ok, true);
+	if (parsedWithExp.ok) {
+		assert.equal(parsedWithExp.value.expiresAt, futureIso);
+	}
+
+	const parsedPastExp = await parseCreateSkillPresentationBody({
+		slug: 'demo-deck-past',
+		name: 'Demo Deck Past',
+		access: { mode: 'public' },
+		expiresAt: '2020-01-01T00:00:00.000Z',
+		files: [],
+	});
+	assert.equal(parsedPastExp.ok, false);
+
+	const updateOmitted = await parseUpdateSkillPresentationBody({
+		name: 'Updated',
+		access: { mode: 'public' },
+		files: [],
+	});
+	assert.equal(updateOmitted.ok, true);
+	if (updateOmitted.ok) {
+		assert.equal(updateOmitted.value.expiresAtProvided, false);
+		assert.equal(updateOmitted.value.expiresAt, null);
+	}
+
+	const updateCleared = await parseUpdateSkillPresentationBody({
+		name: 'Updated',
+		access: { mode: 'public' },
+		expiresAt: null,
+		files: [],
+	});
+	assert.equal(updateCleared.ok, true);
+	if (updateCleared.ok) {
+		assert.equal(updateCleared.value.expiresAtProvided, true);
+		assert.equal(updateCleared.value.expiresAt, null);
+	}
+
+	const updateWithDate = await parseUpdateSkillPresentationBody({
+		name: 'Updated',
+		access: { mode: 'public' },
+		expiresAt: futureIso,
+		files: [],
+	});
+	assert.equal(updateWithDate.ok, true);
+	if (updateWithDate.ok) {
+		assert.equal(updateWithDate.value.expiresAtProvided, true);
+		assert.equal(updateWithDate.value.expiresAt, futureIso);
+	}
 });
 
 test('middleware.ts routes /content/* to content-viewer with SAMEORIGIN and gates /admin/* with DENY and /admin/login redirects', () => {

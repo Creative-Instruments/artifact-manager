@@ -24,7 +24,7 @@ export const POST: APIRoute = async ({ request }) => {
 		return skillApiJson({ error: parsed.error }, 400);
 	}
 
-	const { slug, name, access, files } = parsed.value;
+	const { slug, name, access, expiresAt, files } = parsed.value;
 	const db = env.DB;
 	const bucket = env.BUCKET;
 
@@ -32,9 +32,9 @@ export const POST: APIRoute = async ({ request }) => {
 		const now = new Date().toISOString();
 		await db
 			.prepare(
-				'INSERT INTO presentations (slug, name, username, password, uploaded_at) VALUES (?, ?, ?, ?, ?)'
+				'INSERT INTO presentations (slug, name, username, password, uploaded_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)'
 			)
-			.bind(slug, name, access.username, access.passwordHash, now)
+			.bind(slug, name, access.username, access.passwordHash, now, expiresAt)
 			.run();
 	} catch {
 		return skillApiJson({ error: 'Presentation slug already exists.' }, 409);
@@ -46,5 +46,5 @@ export const POST: APIRoute = async ({ request }) => {
 		return skillApiJson({ error: putErr.detail }, httpStatusForPutFilesError(putErr));
 	}
 
-	return skillApiJson({ ok: true, slug, name }, 201);
+	return skillApiJson({ ok: true, slug, name, expiresAt }, 201);
 };

@@ -58,6 +58,23 @@ test('Middleware, AdminLayout, login, setup, settings, dashboard, and presentati
 	assert.match(dashboard, /Astro\.redirect\(`\/admin\/presentations\/\$\{slugCheck\.slug\}`\)/);
 	assert.match(dashboard, /href=\{`\/admin\/presentations\/\$\{p\.slug\}`\}/);
 	assert.match(dashboard, /loadBrandingConfig/);
+	assert.match(dashboard, /ExpirationPicker/);
+	assert.match(dashboard, /resolveExpirationFormData/);
+	assert.match(dashboard, /isPresentationExpired/);
+	assert.match(dashboard, /th-expires/);
+	assert.match(dashboard, /data-expired/);
+	assert.match(dashboard, /Expired/);
+	assert.doesNotMatch(dashboard, /\bclassName="/);
+
+	const expirationPicker = fs.readFileSync(
+		path.join(rootDir, 'src/components/ExpirationPicker.astro'),
+		'utf8'
+	);
+	assert.match(expirationPicker, /EXPIRATION_PRESETS/);
+	assert.match(expirationPicker, /name="expiration_preset"/);
+	assert.match(expirationPicker, /name="expiration_date"/);
+	assert.match(expirationPicker, /type="date"/);
+	assert.doesNotMatch(expirationPicker, /\bclassName="/);
 
 	const slugPage = fs.readFileSync(
 		path.join(rootDir, 'src/pages/admin/presentations/[slug].astro'),
@@ -67,6 +84,11 @@ test('Middleware, AdminLayout, login, setup, settings, dashboard, and presentati
 	assert.match(slugPage, /Astro\.redirect\(`\/admin\/presentations\/\$\{slug\}`\)/);
 	assert.match(slugPage, /href="\/admin"/);
 	assert.match(slugPage, /loadBrandingConfig/);
+	assert.match(slugPage, /ExpirationPicker/);
+	assert.match(slugPage, /resolveExpirationFormData/);
+	assert.match(slugPage, /isPresentationExpired/);
+	assert.match(slugPage, /value="update-expiration"/);
+	assert.match(slugPage, /Expired/);
 	assert.match(slugPage, /fetch\(`\/admin\/api\/upload\/\$\{slug\}`/);
 	assert.match(slugPage, /fetch\('\/admin\/api\/generate-passphrase'\)/);
 	assert.match(

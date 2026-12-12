@@ -1,3 +1,4 @@
+import { parseSkillExpiresAt } from './presentation-expiration.ts';
 import {
 	hashPresentationPassword,
 	getVisitorPasswordValidationError,
@@ -14,7 +15,12 @@ export type ParsedSkillPresentationBody = {
 	slug: string;
 	name: string;
 	access: ResolvedSkillAccess;
+	expiresAt: string | null;
 	files: SkillPresentationFileInput[];
+};
+
+export type ParsedUpdateSkillPresentationBody = Omit<ParsedSkillPresentationBody, 'slug'> & {
+	expiresAtProvided: boolean;
 };
 
 async function resolveAccess(
@@ -93,6 +99,9 @@ export async function parseCreateSkillPresentationBody(
 	const accessResult = await resolveAccess(body.access);
 	if (!accessResult.ok) return accessResult;
 
+	const expResult = parseSkillExpiresAt(body.expiresAt);
+	if (!expResult.ok) return expResult;
+
 	const filesResult = parseFiles(body.files ?? []);
 	if (!filesResult.ok) return filesResult;
 
@@ -102,6 +111,7 @@ export async function parseCreateSkillPresentationBody(
 			slug: slugCheck.slug,
 			name,
 			access: accessResult.value,
+			expiresAt: expResult.expiresAt,
 			files: filesResult.files,
 		},
 	};
@@ -110,7 +120,7 @@ export async function parseCreateSkillPresentationBody(
 export async function parseUpdateSkillPresentationBody(
 	raw: unknown
 ): Promise<
-	{ ok: true; value: Omit<ParsedSkillPresentationBody, 'slug'> } | { ok: false; error: string }
+	{ ok: true; value: ParsedUpdateSkillPresentationBody } | { ok: false; error: string }
 > {
 	if (raw == null || typeof raw !== 'object') {
 		return { ok: false, error: 'JSON body must be an object.' };
@@ -124,6 +134,9 @@ export async function parseUpdateSkillPresentationBody(
 	const accessResult = await resolveAccess(body.access);
 	if (!accessResult.ok) return accessResult;
 
+	const expResult = parseSkillExpiresAt(body.expiresAt);
+	if (!expResult.ok) return expResult;
+
 	const filesResult = parseFiles(body.files ?? []);
 	if (!filesResult.ok) return filesResult;
 
@@ -132,6 +145,8 @@ export async function parseUpdateSkillPresentationBody(
 		value: {
 			name,
 			access: accessResult.value,
+			expiresAt: expResult.expiresAt,
+			expiresAtProvided: expResult.provided,
 			files: filesResult.files,
 		},
 	};
