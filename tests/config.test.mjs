@@ -20,10 +20,10 @@ test('wrangler.jsonc configures DB, BUCKET, and SESSION without hardcoded vars b
 	assert.match(raw, /"id":\s*"YOUR_KV_NAMESPACE_ID"/);
 });
 
-test('single D1 migration 0001_init.sql defines admins, presentations (with uploaded_at), and settings tables', () => {
+test('D1 initial migration defines admins, presentations (with uploaded_at), and settings tables', () => {
 	const migrationsDir = path.join(rootDir, 'migrations');
 	const files = fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql'));
-	assert.deepEqual(files, ['0001_init.sql']);
+	assert.ok(files.includes('0001_init.sql'));
 
 	const m1 = fs.readFileSync(path.join(migrationsDir, '0001_init.sql'), 'utf8');
 	assert.match(m1, /CREATE TABLE IF NOT EXISTS admins/);

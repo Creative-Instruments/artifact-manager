@@ -12,6 +12,7 @@ declare module 'cloudflare:workers' {
     DB: D1Database;
     BUCKET: R2Bucket;
     SESSION: KVNamespace;
+    ASSETS?: Fetcher;
     /** Set via `wrangler secret put SKILL_API_TOKEN` (not in wrangler.jsonc). */
     SKILL_API_TOKEN?: string;
     /** Optional white-label branding and URL configuration variables. */
