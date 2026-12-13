@@ -1,3 +1,5 @@
+import { robotsMetaContent } from './robots.ts';
+
 export type BrandingEnvOverrides = {
 	appName: boolean;
 	orgName: boolean;
@@ -537,12 +539,14 @@ function renderBrandedNoticeHtml(
 	const safeOrgName = escapeHtml(branding.orgName || branding.appName);
 	const safeLogoUrl = branding.logoUrl ? escapeHtml(branding.logoUrl) : null;
 	const safeFaviconUrl = escapeHtml(branding.faviconUrl || DEFAULT_FAVICON_URL);
+	const robots = robotsMetaContent();
 
 	return `<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    ${robots ? `<meta name="robots" content="${robots}">` : ''}
     <link rel="icon" href="${safeFaviconUrl}">
     <title>${escapeHtml(notice.title)} | ${safeAppTitle}</title>
     <style>

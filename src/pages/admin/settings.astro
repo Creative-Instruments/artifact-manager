@@ -23,18 +23,30 @@ import {
 	saveDefaultExpirationSetting,
 	type DefaultExpirationPreset,
 } from '@/lib/presentation-expiration';
+import { readNoIndexSetting, saveNoIndex } from '@/lib/robots';
 
 const envRecord = env as unknown as Record<string, unknown> & { DB?: D1Database };
 
 let error = '';
 let savedSuccess = false;
 let savedMessage = '';
+const indexingSaved = Astro.url.searchParams.get('indexing') === 'saved';
 
 if (Astro.request.method === 'POST') {
 	const formData = await Astro.request.formData();
-	const action = formData.get('action');
-
-	if (action === 'save-default-expiration') {
+	if (formData.get('settings_form') === 'search-indexing') {
+		const submitted = formData.get('search_visibility');
+		if (submitted !== null && submitted !== 'on') {
+			return new Response('Invalid search visibility setting', { status: 400 });
+		}
+		try {
+			await saveNoIndex(env.DB, submitted !== 'on');
+			return Astro.redirect('/admin/settings?indexing=saved', 303);
+		} catch {
+			Astro.response.status = 500;
+			error = 'Couldn’t save the search visibility setting. Try again.';
+		}
+	} else if (formData.get('action') === 'save-default-expiration') {
 		const result = await saveDefaultExpirationSetting(env.DB, formData.get('default_expiration'));
 		if (result.ok) {
 			savedSuccess = true;
@@ -54,6 +66,11 @@ if (Astro.request.method === 'POST') {
 }
 
 const branding = await loadBrandingConfig(envRecord, Astro.url);
+const noIndexState = await readNoIndexSetting(env.DB);
+const noIndex = noIndexState.noIndex;
+if (!noIndexState.ok && !error) {
+	error = noIndexState.error;
+}
 const defaultExpiration: DefaultExpirationPreset = await loadDefaultExpirationSetting(env.DB);
 const envOverrides = branding.envOverrides;
 const hasAnyEnvOverride = Object.values(envOverrides).some(Boolean);
@@ -71,7 +88,7 @@ const customFaviconSet = branding.faviconUrl !== DEFAULT_FAVICON_URL;
 			<div>
 				<h1 class="text-3xl font-bold text-slate-900">Branding & Settings</h1>
 				<p class="text-sm text-slate-500">
-					Customize your application branding and default presentation settings.
+					Manage site branding, search visibility, and default presentation settings.
 				</p>
 			</div>
 		</div>
@@ -82,11 +99,49 @@ const customFaviconSet = branding.faviconUrl !== DEFAULT_FAVICON_URL;
 			</Alert>
 		)}
 
+		{indexingSaved && (
+			<Alert variant="info" class="bg-green-50 border-green-200 text-green-800 text-sm">
+				<CheckCircle2 class="w-4 h-4 mr-2 inline" /> Search visibility setting saved.
+			</Alert>
+		)}
+
 		{error && (
 			<Alert variant="destructive" class="text-sm">
 				{error}
 			</Alert>
 		)}
+
+		<Card>
+			<CardHeader>
+				<CardTitle>Search visibility</CardTitle>
+			</CardHeader>
+			<CardContent>
+				<form method="POST" class="space-y-4">
+					<input type="hidden" name="settings_form" value="search-indexing" />
+					<div class="flex items-start gap-3">
+						<input
+							type="checkbox"
+							role="switch"
+							id="search_visibility"
+							name="search_visibility"
+							value="on"
+							checked={!noIndex}
+							aria-describedby="search-visibility-help"
+							class="mt-1 h-4 w-4 rounded border-slate-300"
+						/>
+						<div>
+							<label for="search_visibility" class="text-sm font-medium">
+								Allow search engines to index this site
+							</label>
+							<p id="search-visibility-help" class="text-sm text-slate-600">
+								Off by default. When off, pages send noindex, nofollow so search engines do not list public links. Direct links and presentation passwords continue to work normally.
+							</p>
+						</div>
+					</div>
+					<Button type="submit">Save search setting</Button>
+				</form>
+			</CardContent>
+		</Card>
 
 		{hasAnyEnvOverride && (
 			<Alert variant="info" class="bg-amber-50 border-amber-200 text-amber-900 text-xs">

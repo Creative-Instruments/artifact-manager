@@ -3,12 +3,14 @@ import { env } from 'cloudflare:workers';
 import '../styles/global.css';
 import { Projector } from 'lucide-astro';
 import { loadBrandingConfig } from '@/lib/branding';
+import { robotsMetaContent } from '@/lib/robots';
 
 const branding = await loadBrandingConfig(
 	env as unknown as Record<string, unknown> & { DB?: D1Database },
 	Astro.url
 );
 const currentYear = new Date().getFullYear();
+const robots = robotsMetaContent();
 ---
 
 <!doctype html>
@@ -16,6 +18,7 @@ const currentYear = new Date().getFullYear();
 	<head>
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		{robots && <meta name="robots" content={robots} />}
 		<link rel="icon" href={branding.faviconUrl} />
 		<link rel="apple-touch-icon" href={branding.faviconUrl} />
 		<meta name="theme-color" content="#0f172a" />

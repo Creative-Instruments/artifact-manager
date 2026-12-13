@@ -61,6 +61,8 @@ test('KV login rate limiter blocks after LOGIN_MAX_FAILED_ATTEMPTS and clears on
 test('isBlockedCrossSiteMutation blocks cross-site and sibling-subdomain mutations on /admin/* while exempting /admin/api/v1/skill/*', () => {
 	assert.equal(isBlockedCrossSiteMutation('POST', '/admin/presentations/q1', 'cross-site'), true);
 	assert.equal(isBlockedCrossSiteMutation('POST', '/admin/presentations/q1', 'same-site'), true);
+	assert.equal(isBlockedCrossSiteMutation('POST', '/admin/settings', 'cross-site'), true);
+	assert.equal(isBlockedCrossSiteMutation('POST', '/admin/settings', 'same-site'), true);
 	assert.equal(isBlockedCrossSiteMutation('POST', '/admin/api/upload/q1', 'same-site'), true);
 	assert.equal(isBlockedCrossSiteMutation('POST', '/admin/api/logout', 'cross-site'), true);
 	assert.equal(isBlockedCrossSiteMutation('POST', '/admin/logout', 'cross-site'), true);

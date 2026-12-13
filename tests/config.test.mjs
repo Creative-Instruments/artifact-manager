@@ -20,11 +20,12 @@ test('wrangler.jsonc configures DB, BUCKET, and SESSION without hardcoded vars b
 	assert.match(raw, /"id":\s*"YOUR_KV_NAMESPACE_ID"/);
 });
 
-test('D1 migrations 0001_init.sql and 0002_artifact_expiration.sql define schema and expires_at column', () => {
+test('D1 migrations 0001_init.sql, 0002_search_indexing.sql, and 0003_artifact_expiration.sql define schema and columns', () => {
 	const migrationsDir = path.join(rootDir, 'migrations');
 	const files = fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
 	assert.ok(files.includes('0001_init.sql'));
-	assert.ok(files.includes('0002_artifact_expiration.sql'));
+	assert.ok(files.includes('0002_search_indexing.sql'));
+	assert.ok(files.includes('0003_artifact_expiration.sql'));
 
 	const m1 = fs.readFileSync(path.join(migrationsDir, '0001_init.sql'), 'utf8');
 	assert.match(m1, /CREATE TABLE IF NOT EXISTS admins/);
@@ -33,9 +34,9 @@ test('D1 migrations 0001_init.sql and 0002_artifact_expiration.sql define schema
 	assert.match(m1, /CREATE TABLE IF NOT EXISTS settings/);
 	assert.match(m1, /favicon_url TEXT/);
 
-	const m2 = fs.readFileSync(path.join(migrationsDir, '0002_artifact_expiration.sql'), 'utf8');
-	assert.match(m2, /ALTER TABLE presentations ADD COLUMN expires_at TEXT/i);
-	assert.match(m2, /ALTER TABLE settings ADD COLUMN default_expiration TEXT/i);
+	const m3 = fs.readFileSync(path.join(migrationsDir, '0003_artifact_expiration.sql'), 'utf8');
+	assert.match(m3, /ALTER TABLE presentations ADD COLUMN expires_at TEXT/i);
+	assert.match(m3, /ALTER TABLE settings ADD COLUMN default_expiration TEXT/i);
 });
 
 test('package.json configures Deploy to Cloudflare scripts (using DB binding) and binding descriptions without pre-seeded admin scripts', () => {
