@@ -35,6 +35,7 @@ test('D1 migrations 0001_init.sql and 0002_artifact_expiration.sql define schema
 
 	const m2 = fs.readFileSync(path.join(migrationsDir, '0002_artifact_expiration.sql'), 'utf8');
 	assert.match(m2, /ALTER TABLE presentations ADD COLUMN expires_at TEXT/i);
+	assert.match(m2, /ALTER TABLE settings ADD COLUMN default_expiration TEXT/i);
 });
 
 test('package.json configures Deploy to Cloudflare scripts (using DB binding) and binding descriptions without pre-seeded admin scripts', () => {

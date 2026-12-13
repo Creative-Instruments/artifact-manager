@@ -52,12 +52,18 @@ test('Middleware, AdminLayout, login, setup, settings, dashboard, and presentati
 	assert.match(settings, /name="clear_logo"/);
 	assert.match(settings, /name="clear_favicon"/);
 	assert.match(settings, /envOverrides/);
+	assert.match(settings, /loadDefaultExpirationSetting/);
+	assert.match(settings, /saveDefaultExpirationSetting/);
+	assert.match(settings, /DEFAULT_EXPIRATION_PRESETS/);
+	assert.match(settings, /name="default_expiration"/);
+	assert.match(settings, /value="save-default-expiration"/);
 	assert.doesNotMatch(settings, /\bclassName="/);
 
 	const dashboard = fs.readFileSync(path.join(rootDir, 'src/pages/admin/index.astro'), 'utf8');
 	assert.match(dashboard, /Astro\.redirect\(`\/admin\/presentations\/\$\{slugCheck\.slug\}`\)/);
 	assert.match(dashboard, /href=\{`\/admin\/presentations\/\$\{p\.slug\}`\}/);
 	assert.match(dashboard, /loadBrandingConfig/);
+	assert.match(dashboard, /loadDefaultExpirationSetting/);
 	assert.match(dashboard, /ExpirationPicker/);
 	assert.match(dashboard, /resolveExpirationFormData/);
 	assert.match(dashboard, /isPresentationExpired/);
@@ -107,4 +113,11 @@ test('Middleware, AdminLayout, login, setup, settings, dashboard, and presentati
 		slugPage,
 		/<CardTitle class="inline-flex w-full min-w-0 flex-row flex-nowrap items-center gap-2 text-lg">/
 	);
+
+	const skillCreateRoute = fs.readFileSync(
+		path.join(rootDir, 'src/pages/admin/api/v1/skill/presentations/index.ts'),
+		'utf8'
+	);
+	assert.match(skillCreateRoute, /loadDefaultExpirationSetting/);
+	assert.match(skillCreateRoute, /resolveDefaultExpirationTimestamp/);
 });

@@ -1,5 +1,7 @@
 export type ExpirationPreset = 'none' | '24h' | '7d' | '30d' | '90d' | 'custom';
 
+export type DefaultExpirationPreset = Exclude<ExpirationPreset, 'custom'>;
+
 export const EXPIRATION_PRESETS: ReadonlyArray<{ value: ExpirationPreset; label: string }> = [
 	{ value: 'none', label: 'None (never expires)' },
 	{ value: '24h', label: '24 hours' },
@@ -8,6 +10,13 @@ export const EXPIRATION_PRESETS: ReadonlyArray<{ value: ExpirationPreset; label:
 	{ value: '90d', label: '90 days' },
 	{ value: 'custom', label: 'Exact date…' },
 ];
+
+export const DEFAULT_EXPIRATION_PRESETS: ReadonlyArray<{
+	value: DefaultExpirationPreset;
+	label: string;
+}> = EXPIRATION_PRESETS.filter(
+	(opt): opt is { value: DefaultExpirationPreset; label: string } => opt.value !== 'custom'
+);
 
 export type ResolveExpirationResult =
 	| { ok: true; expiresAt: string | null }
@@ -82,6 +91,83 @@ function resolveCustomDate(
 }
 
 /**
+ * Normalizes a raw site-wide default expiration preset (`none`, `24h`, `7d`, `30d`, `90d`).
+ * Returns `'none'` for null/undefined/whitespace and `null` for invalid values (including `'custom'`).
+ */
+export function normalizeDefaultExpirationPreset(raw: unknown): DefaultExpirationPreset | null {
+	if (raw == null) return 'none';
+	if (typeof raw !== 'string') return null;
+	const trimmed = raw.trim();
+	if (trimmed === '' || trimmed === 'none') return 'none';
+	if (trimmed in PRESET_DURATIONS_MS) {
+		return trimmed as DefaultExpirationPreset;
+	}
+	return null;
+}
+
+/**
+ * Computes the expiration ISO-8601 timestamp for a site-wide default preset, or `null` for `'none'`.
+ */
+export function resolveDefaultExpirationTimestamp(
+	defaultPreset: DefaultExpirationPreset,
+	now: Date = new Date()
+): string | null {
+	if (defaultPreset === 'none') return null;
+	const durationMs = PRESET_DURATIONS_MS[defaultPreset];
+	return new Date(now.getTime() + durationMs).toISOString();
+}
+
+/**
+ * Loads the site-wide default expiration preset from `settings` (`'none'` if unset or unavailable).
+ */
+export async function loadDefaultExpirationSetting(
+	db: D1Database | undefined
+): Promise<DefaultExpirationPreset> {
+	if (!db || typeof db.prepare !== 'function') {
+		return 'none';
+	}
+	try {
+		const row = await db
+			.prepare('SELECT default_expiration FROM settings WHERE id = 1')
+			.first<{ default_expiration?: string | null }>();
+		return normalizeDefaultExpirationPreset(row?.default_expiration) ?? 'none';
+	} catch {
+		return 'none';
+	}
+}
+
+/**
+ * Validates and persists the site-wide default expiration preset to `settings` without disturbing branding columns.
+ */
+export async function saveDefaultExpirationSetting(
+	db: D1Database,
+	rawPreset: unknown
+): Promise<{ ok: true; defaultExpiration: DefaultExpirationPreset } | { ok: false; error: string }> {
+	const preset = normalizeDefaultExpirationPreset(rawPreset);
+	if (!preset) {
+		return {
+			ok: false,
+			error: 'Default expiration must be None, 24 hours, 7 days, 30 days, or 90 days.',
+		};
+	}
+
+	const dbValue = preset === 'none' ? null : preset;
+	const updatedAt = new Date().toISOString();
+	await db
+		.prepare(
+			`INSERT INTO settings (id, default_expiration, updated_at)
+			VALUES (1, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				default_expiration = excluded.default_expiration,
+				updated_at = excluded.updated_at`
+		)
+		.bind(dbValue, updatedAt)
+		.run();
+
+	return { ok: true, defaultExpiration: preset };
+}
+
+/**
  * Resolves a preset or custom calendar date selection into a UTC ISO-8601 timestamp or `null`.
  */
 export function resolveExpirationSelection(
@@ -89,11 +175,12 @@ export function resolveExpirationSelection(
 		preset: string | null | undefined;
 		customDate?: string | null;
 		tzOffsetMinutes?: number | string | null;
+		defaultPreset?: DefaultExpirationPreset;
 	},
 	now: Date = new Date()
 ): ResolveExpirationResult {
 	const rawPreset = typeof input.preset === 'string' ? input.preset.trim() : '';
-	const preset = rawPreset === '' ? 'none' : rawPreset;
+	const preset = rawPreset === '' ? (input.defaultPreset ?? 'none') : rawPreset;
 
 	if (preset === 'none') {
 		return { ok: true, expiresAt: null };
@@ -116,7 +203,8 @@ export function resolveExpirationSelection(
  */
 export function resolveExpirationFormData(
 	formData: FormData,
-	now: Date = new Date()
+	now: Date = new Date(),
+	defaultPreset: DefaultExpirationPreset = 'none'
 ): ResolveExpirationResult {
 	const presetRaw = formData.get('expiration_preset');
 	const dateRaw = formData.get('expiration_date');
@@ -127,6 +215,7 @@ export function resolveExpirationFormData(
 			preset: typeof presetRaw === 'string' ? presetRaw : null,
 			customDate: typeof dateRaw === 'string' ? dateRaw : null,
 			tzOffsetMinutes: typeof tzRaw === 'string' ? tzRaw : null,
+			defaultPreset,
 		},
 		now
 	);

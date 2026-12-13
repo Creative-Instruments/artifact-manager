@@ -16,12 +16,11 @@ export type ParsedSkillPresentationBody = {
 	name: string;
 	access: ResolvedSkillAccess;
 	expiresAt: string | null;
+	expiresAtProvided: boolean;
 	files: SkillPresentationFileInput[];
 };
 
-export type ParsedUpdateSkillPresentationBody = Omit<ParsedSkillPresentationBody, 'slug'> & {
-	expiresAtProvided: boolean;
-};
+export type ParsedUpdateSkillPresentationBody = Omit<ParsedSkillPresentationBody, 'slug'>;
 
 async function resolveAccess(
 	access: unknown
@@ -112,6 +111,7 @@ export async function parseCreateSkillPresentationBody(
 			name,
 			access: accessResult.value,
 			expiresAt: expResult.expiresAt,
+			expiresAtProvided: expResult.provided,
 			files: filesResult.files,
 		},
 	};

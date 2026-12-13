@@ -11,29 +11,50 @@ import {
 import { Input } from '@/components/starwind/input/index.ts';
 import { Button } from '@/components/starwind/button/index.ts';
 import { Alert } from '@/components/starwind/alert/index.ts';
-import { ArrowLeft, CheckCircle2 } from 'lucide-astro';
+import { ArrowLeft, CheckCircle2, CalendarClock } from 'lucide-astro';
 import {
 	loadBrandingConfig,
 	saveBrandingSettings,
 	DEFAULT_FAVICON_URL,
 } from '@/lib/branding';
+import {
+	DEFAULT_EXPIRATION_PRESETS,
+	loadDefaultExpirationSetting,
+	saveDefaultExpirationSetting,
+	type DefaultExpirationPreset,
+} from '@/lib/presentation-expiration';
 
 const envRecord = env as unknown as Record<string, unknown> & { DB?: D1Database };
 
 let error = '';
 let savedSuccess = false;
+let savedMessage = '';
 
 if (Astro.request.method === 'POST') {
 	const formData = await Astro.request.formData();
-	const result = await saveBrandingSettings(env.DB, env.BUCKET, formData);
-	if (result.ok) {
-		savedSuccess = true;
+	const action = formData.get('action');
+
+	if (action === 'save-default-expiration') {
+		const result = await saveDefaultExpirationSetting(env.DB, formData.get('default_expiration'));
+		if (result.ok) {
+			savedSuccess = true;
+			savedMessage = 'Default expiration setting saved.';
+		} else {
+			error = result.error;
+		}
 	} else {
-		error = result.error;
+		const result = await saveBrandingSettings(env.DB, env.BUCKET, formData);
+		if (result.ok) {
+			savedSuccess = true;
+			savedMessage = 'Branding settings saved.';
+		} else {
+			error = result.error;
+		}
 	}
 }
 
 const branding = await loadBrandingConfig(envRecord, Astro.url);
+const defaultExpiration: DefaultExpirationPreset = await loadDefaultExpirationSetting(env.DB);
 const envOverrides = branding.envOverrides;
 const hasAnyEnvOverride = Object.values(envOverrides).some(Boolean);
 const customFaviconSet = branding.faviconUrl !== DEFAULT_FAVICON_URL;
@@ -50,14 +71,14 @@ const customFaviconSet = branding.faviconUrl !== DEFAULT_FAVICON_URL;
 			<div>
 				<h1 class="text-3xl font-bold text-slate-900">Branding & Settings</h1>
 				<p class="text-sm text-slate-500">
-					Customize your application name, landing page copy, logo, and favicon.
+					Customize your application branding and default presentation settings.
 				</p>
 			</div>
 		</div>
 
 		{savedSuccess && (
 			<Alert variant="info" class="bg-green-50 border-green-200 text-green-800 text-sm">
-				<CheckCircle2 class="w-4 h-4 mr-2 inline" /> Branding settings saved.
+				<CheckCircle2 class="w-4 h-4 mr-2 inline" /> {savedMessage || 'Branding settings saved.'}
 			</Alert>
 		)}
 
@@ -82,6 +103,7 @@ const customFaviconSet = branding.faviconUrl !== DEFAULT_FAVICON_URL;
 			</CardHeader>
 			<CardContent>
 				<form method="POST" enctype="multipart/form-data" class="space-y-6">
+					<input type="hidden" name="action" value="save-branding" />
 					<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 						<div class="space-y-2">
 							<div class="flex items-center justify-between gap-2">
@@ -308,6 +330,46 @@ const customFaviconSet = branding.faviconUrl !== DEFAULT_FAVICON_URL;
 
 					<div class="flex justify-end pt-2">
 						<Button type="submit">Save Branding Settings</Button>
+					</div>
+				</form>
+			</CardContent>
+		</Card>
+
+		<Card>
+			<CardHeader>
+				<CardTitle class="inline-flex w-full min-w-0 flex-row flex-nowrap items-center gap-2 text-lg">
+					<CalendarClock class="w-5 h-5 shrink-0" aria-hidden="true" />
+					<span class="min-w-0 leading-snug">Default Artifact Expiration</span>
+				</CardTitle>
+				<CardDescription>
+					Set a site-wide default expiration time for newly created presentations. Existing presentations are not affected, and you can override the default per presentation.
+				</CardDescription>
+			</CardHeader>
+			<CardContent>
+				<form method="POST" class="space-y-4">
+					<input type="hidden" name="action" value="save-default-expiration" />
+					<div class="space-y-2">
+						<label for="default_expiration" class="text-sm font-medium">
+							Default Expiration Time
+						</label>
+						<select
+							id="default_expiration"
+							name="default_expiration"
+							aria-describedby="default-expiration-help"
+							class="border-input dark:bg-input/30 text-foreground h-11 w-full sm:max-w-xs rounded-md border bg-transparent px-3 text-base shadow-xs focus-visible:border-outline focus-visible:ring-outline/50 transition-[color,box-shadow] focus-visible:ring-3"
+						>
+							{DEFAULT_EXPIRATION_PRESETS.map((opt) => (
+								<option value={opt.value} selected={opt.value === defaultExpiration}>
+									{opt.label}
+								</option>
+							))}
+						</select>
+						<p id="default-expiration-help" class="text-xs text-slate-500">
+							Defaults to None (never expires). Applies to new presentations created in the dashboard or via the Skill API when no explicit expiration is provided.
+						</p>
+					</div>
+					<div class="flex justify-end pt-2">
+						<Button type="submit">Save Default Expiration</Button>
 					</div>
 				</form>
 			</CardContent>

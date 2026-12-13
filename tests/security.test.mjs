@@ -105,6 +105,20 @@ test('verifySkillApiBearer and parseCreateSkillPresentationBody validate Bearer 
 	assert.equal(parsed.ok, true);
 	if (parsed.ok) {
 		assert.equal(parsed.value.expiresAt, null);
+		assert.equal(parsed.value.expiresAtProvided, false);
+	}
+
+	const parsedExplicitNull = await parseCreateSkillPresentationBody({
+		slug: 'demo-deck-none',
+		name: 'Demo Deck None',
+		access: { mode: 'public' },
+		expiresAt: null,
+		files: [],
+	});
+	assert.equal(parsedExplicitNull.ok, true);
+	if (parsedExplicitNull.ok) {
+		assert.equal(parsedExplicitNull.value.expiresAt, null);
+		assert.equal(parsedExplicitNull.value.expiresAtProvided, true);
 	}
 
 	const futureIso = new Date(Date.now() + 86_400_000).toISOString();
@@ -118,6 +132,7 @@ test('verifySkillApiBearer and parseCreateSkillPresentationBody validate Bearer 
 	assert.equal(parsedWithExp.ok, true);
 	if (parsedWithExp.ok) {
 		assert.equal(parsedWithExp.value.expiresAt, futureIso);
+		assert.equal(parsedWithExp.value.expiresAtProvided, true);
 	}
 
 	const parsedPastExp = await parseCreateSkillPresentationBody({

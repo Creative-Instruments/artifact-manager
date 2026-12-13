@@ -11,6 +11,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Plus, Settings, ExternalLink, ClockAlert } from 'lucide-astro';
 import ExpirationPicker from '@/components/ExpirationPicker.astro';
 import {
+	DEFAULT_EXPIRATION_PRESETS,
+	loadDefaultExpirationSetting,
 	isPresentationExpired,
 	resolveExpirationFormData,
 	formatExpirationDisplay,
@@ -22,11 +24,14 @@ const branding = await loadBrandingConfig(
 	env as unknown as Record<string, unknown> & { DB?: D1Database },
 	Astro.url
 );
+const defaultExpiration = await loadDefaultExpirationSetting(db);
+const defaultExpirationLabel =
+	DEFAULT_EXPIRATION_PRESETS.find((opt) => opt.value === defaultExpiration)?.label ?? 'None';
 
 let createError = '';
 let createName = '';
 let createSlug = '';
-let createPreset: ExpirationPreset = 'none';
+let createPreset: ExpirationPreset = defaultExpiration;
 let createDate = '';
 let createExpirationError = false;
 
@@ -55,7 +60,7 @@ if (Astro.request.method === 'POST') {
 		createDate = typeof dateRaw === 'string' ? dateRaw : '';
 
 		const slugCheck = validatePresentationSlug(createSlug);
-		const expResult = resolveExpirationFormData(formData);
+		const expResult = resolveExpirationFormData(formData, new Date(), defaultExpiration);
 		if (!createName) {
 			createError = 'Display name is required.';
 		} else if (!slugCheck.ok) {
@@ -120,7 +125,19 @@ function formatDate(isoString: string | null | undefined): string {
 		<Card>
 			<CardHeader>
 				<CardTitle>Create New Presentation</CardTitle>
-				<CardDescription>Enter details for the new presentation</CardDescription>
+				<CardDescription>
+					Enter details for the new presentation
+					{defaultExpiration !== 'none' && (
+						<span class="text-slate-600">
+							{' '}
+							(site default expiration:{' '}
+							<a href="/admin/settings" class="underline hover:text-slate-900">
+								{defaultExpirationLabel}
+							</a>
+							)
+						</span>
+					)}
+				</CardDescription>
 			</CardHeader>
 			<CardContent>
 				<form method="POST" class="space-y-4">
