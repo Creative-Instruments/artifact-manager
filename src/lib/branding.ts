@@ -531,7 +531,10 @@ export async function handleBrandingAssetRequest(
 	return new Response(object.body, { status: 200, headers });
 }
 
-export function renderAccessDeniedHtml(branding: BrandingConfig): string {
+function renderBrandedNoticeHtml(
+	branding: BrandingConfig,
+	notice: { title: string; heading: string; message: string; detail: string }
+): string {
 	const safeAppTitle = escapeHtml(branding.appName || branding.orgName);
 	const safeOrgName = escapeHtml(branding.orgName || branding.appName);
 	const safeLogoUrl = branding.logoUrl ? escapeHtml(branding.logoUrl) : null;
@@ -545,7 +548,7 @@ export function renderAccessDeniedHtml(branding: BrandingConfig): string {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     ${robots ? `<meta name="robots" content="${robots}">` : ''}
     <link rel="icon" href="${safeFaviconUrl}">
-    <title>Access Denied | ${safeAppTitle}</title>
+    <title>${escapeHtml(notice.title)} | ${safeAppTitle}</title>
     <style>
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Inter', sans-serif;
@@ -592,10 +595,28 @@ export function renderAccessDeniedHtml(branding: BrandingConfig): string {
 <body>
     <div class="container">
         ${safeLogoUrl ? `<img src="${safeLogoUrl}" alt="${safeOrgName}" class="logo">` : ''}
-        <h1>Access Denied</h1>
-        <p>You do not have permission to access this presentation.</p>
-        <p>Please reach out to your <span class="brand-text">${safeOrgName}</span> administrator for credentials.</p>
+        <h1>${escapeHtml(notice.heading)}</h1>
+        <p>${escapeHtml(notice.message)}</p>
+        <p>${notice.detail.replace('__ORG__', `<span class="brand-text">${safeOrgName}</span>`)}</p>
     </div>
 </body>
 </html>`;
+}
+
+export function renderAccessDeniedHtml(branding: BrandingConfig): string {
+	return renderBrandedNoticeHtml(branding, {
+		title: 'Access Denied',
+		heading: 'Access Denied',
+		message: 'You do not have permission to access this presentation.',
+		detail: 'Please reach out to your __ORG__ administrator for credentials.',
+	});
+}
+
+export function renderExpiredHtml(branding: BrandingConfig): string {
+	return renderBrandedNoticeHtml(branding, {
+		title: 'Presentation Expired',
+		heading: 'Presentation Expired',
+		message: 'This presentation is no longer available because its access window has expired.',
+		detail: 'Please reach out to your __ORG__ administrator if you need renewed access.',
+	});
 }

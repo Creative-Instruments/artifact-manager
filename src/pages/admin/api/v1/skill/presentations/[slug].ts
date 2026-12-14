@@ -30,24 +30,25 @@ export const PUT: APIRoute = async ({ params, request }) => {
 		return skillApiJson({ error: parsed.error }, 400);
 	}
 
-	const { name, access, files } = parsed.value;
+	const { name, access, expiresAt, expiresAtProvided, files } = parsed.value;
 	const db = env.DB;
 	const bucket = env.BUCKET;
 
 	const existing = await db
-		.prepare('SELECT slug FROM presentations WHERE slug = ?')
+		.prepare('SELECT slug, expires_at FROM presentations WHERE slug = ?')
 		.bind(slug)
-		.first();
+		.first<{ slug: string; expires_at?: string | null }>();
 	if (!existing) {
 		return skillApiJson({ error: 'Presentation not found.' }, 404);
 	}
 
+	const nextExpiresAt = expiresAtProvided ? expiresAt : (existing.expires_at ?? null);
 	const now = new Date().toISOString();
 	await db
 		.prepare(
-			'UPDATE presentations SET name = ?, username = ?, password = ?, uploaded_at = ? WHERE slug = ?'
+			'UPDATE presentations SET name = ?, username = ?, password = ?, uploaded_at = ?, expires_at = ? WHERE slug = ?'
 		)
-		.bind(name, access.username, access.passwordHash, now, slug)
+		.bind(name, access.username, access.passwordHash, now, nextExpiresAt, slug)
 		.run();
 
 	await deleteAllUnderContentPrefix(bucket, slug);
@@ -56,5 +57,5 @@ export const PUT: APIRoute = async ({ params, request }) => {
 		return skillApiJson({ error: putErr.detail }, httpStatusForPutFilesError(putErr));
 	}
 
-	return skillApiJson({ ok: true, slug, name }, 200);
+	return skillApiJson({ ok: true, slug, name, expiresAt: nextExpiresAt }, 200);
 };

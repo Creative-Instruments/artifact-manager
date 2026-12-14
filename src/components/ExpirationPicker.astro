@@ -1,0 +1,129 @@
+---
+import { Input } from '@/components/starwind/input/index.ts';
+import { EXPIRATION_PRESETS, type ExpirationPreset } from '@/lib/presentation-expiration';
+
+interface Props {
+	idPrefix: string;
+	selectedPreset?: ExpirationPreset;
+	selectedDate?: string;
+	currentExpiresAt?: string | null;
+	hasError?: boolean;
+	label?: string;
+}
+
+const {
+	idPrefix,
+	selectedPreset = 'none',
+	selectedDate = '',
+	currentExpiresAt = null,
+	hasError = false,
+	label = 'Expiration',
+} = Astro.props;
+
+const todayUtc = new Date().toISOString().slice(0, 10);
+const presetId = `${idPrefix}-expiration-preset`;
+const dateId = `${idPrefix}-expiration-date`;
+const helpId = `${idPrefix}-expiration-help`;
+const isCustom = selectedPreset === 'custom';
+---
+
+<div class="space-y-2 min-w-0" data-expiration-picker data-id-prefix={idPrefix}>
+	<label for={presetId} class="text-sm font-medium">{label}</label>
+	<select
+		id={presetId}
+		name="expiration_preset"
+		class="border-input dark:bg-input/30 text-foreground h-11 w-full rounded-md border bg-transparent px-3 text-base shadow-xs focus-visible:border-outline focus-visible:ring-outline/50 transition-[color,box-shadow] focus-visible:ring-3"
+		aria-invalid={hasError ? 'true' : undefined}
+		data-expiration-preset
+	>
+		{EXPIRATION_PRESETS.map((opt) => (
+			<option value={opt.value} selected={opt.value === selectedPreset}>
+				{opt.label}
+			</option>
+		))}
+	</select>
+	<input type="hidden" name="tz_offset_minutes" value="0" data-expiration-tz />
+	<div class={isCustom ? 'space-y-1.5 pt-1' : 'space-y-1.5 pt-1 hidden'} data-expiration-custom-wrap>
+		<label for={dateId} class="text-sm font-medium">Exact expiration date</label>
+		<Input
+			id={dateId}
+			name="expiration_date"
+			type="date"
+			value={selectedDate}
+			min={todayUtc}
+			disabled={!isCustom}
+			required={isCustom}
+			aria-describedby={helpId}
+			aria-invalid={hasError ? 'true' : undefined}
+			data-expiration-date
+			data-current-expires-at={currentExpiresAt ?? ''}
+			data-preserve-date={hasError ? 'true' : 'false'}
+		/>
+		<p id={helpId} class="text-xs text-slate-500">
+			Expires at 11:59 PM on the selected date in your local time.
+		</p>
+	</div>
+</div>
+
+<script>
+	function formatLocalYyyyMmDd(d: Date): string {
+		const year = d.getFullYear();
+		const month = String(d.getMonth() + 1).padStart(2, '0');
+		const day = String(d.getDate()).padStart(2, '0');
+		return `${year}-${month}-${day}`;
+	}
+
+	function initExpirationPickers() {
+		const now = new Date();
+		const localToday = formatLocalYyyyMmDd(now);
+		const tzOffset = String(now.getTimezoneOffset());
+
+		document.querySelectorAll('[data-expiration-picker]').forEach((picker) => {
+			if (!(picker instanceof HTMLElement) || picker.dataset.expirationInit === 'true') {
+				return;
+			}
+			picker.dataset.expirationInit = 'true';
+
+			const presetSelect = picker.querySelector('[data-expiration-preset]') as HTMLSelectElement | null;
+			const tzInput = picker.querySelector('[data-expiration-tz]') as HTMLInputElement | null;
+			const customWrap = picker.querySelector('[data-expiration-custom-wrap]') as HTMLElement | null;
+			const dateInput = picker.querySelector('[data-expiration-date]') as HTMLInputElement | null;
+
+			if (!presetSelect || !customWrap || !dateInput) return;
+
+			if (tzInput) {
+				tzInput.value = tzOffset;
+			}
+			dateInput.min = localToday;
+
+			const currentIso = dateInput.getAttribute('data-current-expires-at');
+			const preserveDate = dateInput.getAttribute('data-preserve-date') === 'true';
+			if (currentIso && !preserveDate) {
+				const parsed = new Date(currentIso);
+				if (!Number.isNaN(parsed.getTime())) {
+					dateInput.value = formatLocalYyyyMmDd(parsed);
+				}
+			}
+
+			const syncVisibility = (focusDate: boolean) => {
+				const isCustom = presetSelect.value === 'custom';
+				customWrap.classList.toggle('hidden', !isCustom);
+				dateInput.disabled = !isCustom;
+				dateInput.required = isCustom;
+				if (isCustom && focusDate) {
+					dateInput.focus();
+				}
+			};
+
+			syncVisibility(false);
+			presetSelect.addEventListener('change', () => syncVisibility(true));
+		});
+	}
+
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', initExpirationPickers);
+	} else {
+		initExpirationPickers();
+	}
+	document.addEventListener('astro:page-load', initExpirationPickers);
+</script>

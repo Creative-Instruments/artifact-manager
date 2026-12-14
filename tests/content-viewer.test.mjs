@@ -155,3 +155,125 @@ test('rejects percent-encoded path traversal with 400 before querying R2 and ret
 	);
 	assert.equal(dbErrRes.status, 503);
 });
+
+test('returns 410 Gone with branded expired HTML and Cache-Control: no-store for expired public root and sub-assets without querying R2', async () => {
+	let r2Queried = false;
+	const env = createMockEnv({
+		vars: { ORG_NAME: 'Acme Studio' },
+		presentations: {
+			'expired-deck': {
+				username: null,
+				password: null,
+				expires_at: '2020-01-01T00:00:00.000Z',
+			},
+		},
+		r2Objects: {
+			'content/expired-deck/index.html': { body: '<html>Expired Deck</html>' },
+			'content/expired-deck/assets/slide.png': { body: 'png-bytes' },
+		},
+		onR2Get() {
+			r2Queried = true;
+		},
+	});
+
+	for (const reqPath of ['/content/expired-deck/', '/content/expired-deck/assets/slide.png']) {
+		const res = await handleContentRequest(new Request(`https://decks.example.com${reqPath}`), env);
+		assert.equal(res.status, 410);
+		assert.equal(res.headers.get('Cache-Control'), 'no-store');
+		assert.match(res.headers.get('Content-Type') ?? '', /text\/html/);
+		const html = await res.text();
+		assert.match(html, /Presentation Expired/);
+		assert.match(html, /Acme Studio/);
+		assert.equal(r2Queried, false);
+	}
+});
+
+test('serves future-expiring presentation with Cache-Control: private, no-store', async () => {
+	const futureIso = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+	const env = createMockEnv({
+		presentations: {
+			'active-deck': {
+				username: null,
+				password: null,
+				expires_at: futureIso,
+			},
+		},
+		r2Objects: {
+			'content/active-deck/index.html': {
+				body: '<html>Active Deck</html>',
+				httpMetadata: { contentType: 'text/html', cacheControl: 'public, max-age=3600' },
+			},
+		},
+	});
+
+	const res = await handleContentRequest(
+		new Request('https://decks.example.com/content/active-deck/'),
+		env
+	);
+	assert.equal(res.status, 200);
+	assert.equal(res.headers.get('Cache-Control'), 'private, no-store');
+	assert.equal(await res.text(), '<html>Active Deck</html>');
+});
+
+test('protected expired presentation returns 401 when unauthenticated and 410 when authenticated without querying R2', async () => {
+	const pw = 'StrongPass!123';
+	const storedHash = await hashPresentationPassword(pw);
+	let r2Queried = false;
+	const env = createMockEnv({
+		presentations: {
+			'secret-expired': {
+				username: 'client',
+				password: storedHash,
+				expires_at: '2020-01-01T00:00:00.000Z',
+			},
+		},
+		r2Objects: {
+			'content/secret-expired/index.html': { body: '<html>Secret Expired</html>' },
+		},
+		onR2Get() {
+			r2Queried = true;
+		},
+	});
+
+	const unauthRes = await handleContentRequest(
+		new Request('https://decks.example.com/content/secret-expired/'),
+		env
+	);
+	assert.equal(unauthRes.status, 401);
+	assert.equal(r2Queried, false);
+
+	const authRes = await handleContentRequest(
+		new Request('https://decks.example.com/content/secret-expired/', {
+			headers: { Authorization: `Basic ${btoa(`client:${pw}`)}` },
+		}),
+		env
+	);
+	assert.equal(authRes.status, 410);
+	assert.equal(r2Queried, false);
+});
+
+test('corrupted expires_at timestamp in D1 fails closed with 410 without querying R2', async () => {
+	let r2Queried = false;
+	const env = createMockEnv({
+		presentations: {
+			'corrupt-deck': {
+				username: null,
+				password: null,
+				expires_at: 'invalid-date',
+			},
+		},
+		r2Objects: {
+			'content/corrupt-deck/index.html': { body: '<html>Should Not Serve</html>' },
+		},
+		onR2Get() {
+			r2Queried = true;
+		},
+	});
+
+	const res = await handleContentRequest(
+		new Request('https://decks.example.com/content/corrupt-deck/'),
+		env
+	);
+	assert.equal(res.status, 410);
+	assert.equal(r2Queried, false);
+});
