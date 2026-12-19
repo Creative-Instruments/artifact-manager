@@ -20,12 +20,18 @@ export type ParsedSkillPresentationBody = {
 	files: SkillPresentationFileInput[];
 };
 
-export type ParsedUpdateSkillPresentationBody = Omit<ParsedSkillPresentationBody, 'slug'>;
+export type ParsedUpdateSkillPresentationBody = {
+	name: string;
+	access?: ResolvedSkillAccess;
+	expiresAt: string | null;
+	expiresAtProvided: boolean;
+	files: SkillPresentationFileInput[];
+};
 
 async function resolveAccess(
 	access: unknown
 ): Promise<{ ok: true; value: ResolvedSkillAccess } | { ok: false; error: string }> {
-	if (access == null || typeof access !== 'object') {
+	if (access == null || typeof access !== 'object' || Array.isArray(access)) {
 		return { ok: false, error: 'access must be an object.' };
 	}
 	const rec = access as Record<string, unknown>;
@@ -57,7 +63,7 @@ function parseFiles(
 	if (!Array.isArray(raw)) return { ok: false, error: 'files must be an array.' };
 	const files: SkillPresentationFileInput[] = [];
 	for (const item of raw) {
-		if (item == null || typeof item !== 'object') {
+		if (item == null || typeof item !== 'object' || Array.isArray(item)) {
 			return { ok: false, error: 'Each files[] entry must be an object.' };
 		}
 		const o = item as Record<string, unknown>;
@@ -82,7 +88,7 @@ function parseFiles(
 export async function parseCreateSkillPresentationBody(
 	raw: unknown
 ): Promise<{ ok: true; value: ParsedSkillPresentationBody } | { ok: false; error: string }> {
-	if (raw == null || typeof raw !== 'object') {
+	if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) {
 		return { ok: false, error: 'JSON body must be an object.' };
 	}
 	const body = raw as Record<string, unknown>;
@@ -101,7 +107,7 @@ export async function parseCreateSkillPresentationBody(
 	const expResult = parseSkillExpiresAt(body.expiresAt);
 	if (!expResult.ok) return expResult;
 
-	const filesResult = parseFiles(body.files ?? []);
+	const filesResult = parseFiles(body.files === undefined ? [] : body.files);
 	if (!filesResult.ok) return filesResult;
 
 	return {
@@ -122,7 +128,7 @@ export async function parseUpdateSkillPresentationBody(
 ): Promise<
 	{ ok: true; value: ParsedUpdateSkillPresentationBody } | { ok: false; error: string }
 > {
-	if (raw == null || typeof raw !== 'object') {
+	if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) {
 		return { ok: false, error: 'JSON body must be an object.' };
 	}
 	const body = raw as Record<string, unknown>;
@@ -131,20 +137,24 @@ export async function parseUpdateSkillPresentationBody(
 	const name = nameRaw.trim();
 	if (!name) return { ok: false, error: 'name must be non-empty.' };
 
-	const accessResult = await resolveAccess(body.access);
-	if (!accessResult.ok) return accessResult;
+	let access: ResolvedSkillAccess | undefined;
+	if (body.access !== undefined) {
+		const accessResult = await resolveAccess(body.access);
+		if (!accessResult.ok) return accessResult;
+		access = accessResult.value;
+	}
 
 	const expResult = parseSkillExpiresAt(body.expiresAt);
 	if (!expResult.ok) return expResult;
 
-	const filesResult = parseFiles(body.files ?? []);
+	const filesResult = parseFiles(body.files);
 	if (!filesResult.ok) return filesResult;
 
 	return {
 		ok: true,
 		value: {
 			name,
-			access: accessResult.value,
+			access,
 			expiresAt: expResult.expiresAt,
 			expiresAtProvided: expResult.provided,
 			files: filesResult.files,

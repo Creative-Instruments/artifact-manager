@@ -34,8 +34,9 @@ Old tokens stop working immediately once the secret is updated.
 
 Anyone with a valid Bearer token can:
 
-- **Create** a new presentation (`POST /admin/api/v1/skill/presentations`).
-- **Fully replace** an existing presentation’s metadata and **all** files under `content/{slug}/` (`PUT /admin/api/v1/skill/presentations/{slug}`).
+- **Create** a new presentation (`POST /admin/api/v1/skill/presentations`); `access` is required (`files` defaults to `[]` when omitted; explicit `files: null` returns `400`; optional `expiresAt` overrides the site-wide default).
+- **Fully replace** an existing presentation’s metadata and **all** files under `content/{slug}/` (`PUT /admin/api/v1/skill/presentations/{slug}`). `files` is required on `PUT` (explicit `[]` clears all files; omitting `files` or sending `null` returns `400`). Omitting `access` on `PUT` preserves the presentation's existing public or password-protected visitor credentials; pass `access` only to change them (`access: null` returns `400`). Omitting `expiresAt` preserves the existing expiration date (`expiresAt: null` clears it).
+- Both `POST` and `PUT` validate the complete file manifest (paths, duplicate normalized paths, 1,024-byte full key limit, base64 payloads, ≤ 200 files, ≤ 15 MiB per file and total decoded, and ≤ 22 MiB raw JSON body) before mutating D1 or deleting/writing R2 objects.
 
 ## Troubleshooting
 
@@ -43,6 +44,7 @@ Anyone with a valid Bearer token can:
 | --- | --- |
 | `503` | `SKILL_API_TOKEN` is not set on the Worker (configure secret or `.dev.vars`). |
 | `401` | Missing `Authorization: Bearer`, wrong token, or malformed header. |
+| `400` / `413` | Payload or file validation failed (missing/null `files`, bad or duplicate path, > 1,024-byte key, invalid base64, too many files, `access: null`, or file/total/request size limit exceeded); rejected before any D1 or R2 change. |
 | `415` | Request `Content-Type` is not `application/json`. |
 
 ## Related docs
