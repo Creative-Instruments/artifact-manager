@@ -36,6 +36,7 @@ Anyone with a valid Bearer token can:
 
 - **Create** a new presentation (`POST /admin/api/v1/skill/presentations`).
 - **Fully replace** an existing presentation’s metadata and **all** files under `content/{slug}/` (`PUT /admin/api/v1/skill/presentations/{slug}`).
+- **Shared comments note:** Top-level paths starting with `__comments` are reserved for the Shared Comments API and rejected with `400`. Passing `"access": { "mode": "public" }` on a presentation that already has Shared Comments makes those existing comments readable to anyone with the link. Republishing via `PUT` preserves existing comments (and pins whose page ETag changed rematch by unique slide heading or display a `"Left on an earlier version"` badge). To allow `/comments-bar.js` to attach when Shared Comments are enabled in Admin, upload top-level HTML files as UTF-8 `text/html` without `Content-Encoding` or `Content-Disposition: attachment`, and if using a deck `<meta http-equiv="Content-Security-Policy">`, permit `'self'` for `script-src` and `connect-src`, plus `style-src 'unsafe-inline'` for the Shadow DOM stylesheet.
 
 ## Troubleshooting
 

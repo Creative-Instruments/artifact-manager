@@ -51,7 +51,7 @@ Use `fetch` in a script or `curl` in the terminal with these headers.
 - `access`:  
   - `{ "mode": "public" }`, or  
   - `{ "mode": "protected", "publicUsername": "<slug-style>", "visitorPassword": "<plain password>" }`  
-  For protected mode, visitor password must meet app rules: at least 12 characters with upper, lower, number, and symbol **or** a generated-style passphrase of three hyphen-separated lowercase segments (each segment at least 4 letters). See repo `src/lib/presentation-password.ts` if details are needed.
+  For protected mode, visitor password must meet app rules: at least 12 characters with upper, lower, number, and symbol **or** a generated-style passphrase of three hyphen-separated lowercase segments (each segment at least 4 letters). See repo `src/lib/presentation-password.ts` if details are needed. Note: switching a presentation to `{ "mode": "public" }` also makes any existing Shared Comments on that presentation readable to anyone with the link.
 - `files` (array, optional): default `[]`. Each item: `{ "path": "relative/path", "data": "<base64>", "contentType": "text/html" }` (contentType optional).
 
 ### PUT (update)
@@ -61,7 +61,8 @@ Same as POST but **omit `slug`**; the slug is **only** in the URL path.
 ## Files array rules
 
 - Paths are relative to `content/{slug}/` (e.g. `index.html`, `assets/logo.png`).
-- No `..`, no absolute paths; invalid paths return `400`.
+- No `..`, no absolute paths, and no reserved top-level `__comments` path segment (`__comments` or `__comments/...`); invalid paths return `400`.
+- When Shared Comments are enabled for a presentation in Admin, the Worker appends `/comments-bar.js` to top-level UTF-8 `text/html` documents (without `Content-Encoding` or `Content-Disposition: attachment`). If a deck sets a `<meta http-equiv="Content-Security-Policy">`, allow `'self'` in `script-src` and `connect-src`, plus `style-src 'unsafe-inline'` so the Shadow DOM comment bar and `/content/{slug}/__comments` API can load and style cleanly.
 - `data` is standard base64 for the raw file bytes. Empty string is allowed for a zero-byte object.
 - Optional `contentType` (string) is passed through to R2.
 
