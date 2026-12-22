@@ -240,8 +240,10 @@ Automation tools and AI agents can create or replace presentations via Bearer-au
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `POST` | `/admin/api/v1/skill/presentations` | Create presentation + write all files to R2. |
-| `PUT` | `/admin/api/v1/skill/presentations/{slug}` | Full replace: update `name` / access fields, delete every object under `content/{slug}/`, then upload the provided files. |
+| `POST` | `/admin/api/v1/skill/presentations` | Validate the full file manifest, create presentation (`access` required; optional `expiresAt`; omitted `files` defaults to `[]`, explicit `files: null` returns `400`), and write all files to R2. |
+| `PUT` | `/admin/api/v1/skill/presentations/{slug}` | Full replace: validate the full file manifest first (`files` array is required; explicit `[]` clears all files, while omitting `files` or sending `null` returns `400`), update `name` (and `access` / `expiresAt` only when provided; omitting `access` preserves existing credentials, while explicit `access: null` returns `400`), delete every object under `content/{slug}/`, then upload the provided files. |
+
+Both `POST` and `PUT` validate every file path, duplicate normalized paths, the 1,024-byte full R2 key limit, base64 payloads, file count (≤ 200), decoded sizes (≤ 15 MiB per file and ≤ 15 MiB total), and raw JSON body size (≤ 22 MiB) before mutating D1 or R2, so rejected uploads leave existing presentations and R2 content untouched.
 
 **Headers:**
 - `Authorization: Bearer <SKILL_API_TOKEN>`

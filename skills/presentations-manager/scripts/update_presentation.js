@@ -123,7 +123,6 @@ async function run() {
 
 	const body = {
 		name,
-		access: { mode: 'public' },
 		files,
 	};
 

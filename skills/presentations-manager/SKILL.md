@@ -40,7 +40,7 @@ Use `fetch` in a script or `curl` in the terminal with these headers.
 
 ## Full replace warning (PUT)
 
-`PUT` **deletes every object** under `content/{slug}/` in R2, then uploads **only** the files in the request body. Always send the **complete** set of files that should exist after the operation. Omitting a file that used to exist **removes** it. An empty `files` array clears all files under that slug (after wiping the prefix, nothing is re-uploaded).
+`PUT` validates the complete `files` manifest before mutating D1 or R2—if any path, base64 payload, file count, or file size fails validation, the request returns `400` or `413` and leaves the existing presentation metadata, credentials, expiration, and R2 files untouched. Once validation succeeds, `PUT` **deletes every object** under `content/{slug}/` in R2, then uploads **only** the files in the request body. Always send the **complete** set of files that should exist after the operation. Omitting a file that used to exist **removes** it. An empty `files` array clears all files under that slug (after wiping the prefix, nothing is re-uploaded).
 
 ## JSON body
 
@@ -48,21 +48,28 @@ Use `fetch` in a script or `curl` in the terminal with these headers.
 
 - `slug` (string): required. Lowercase letters, numbers, hyphens only; pattern like `q1-marketing` (no leading/trailing or doubled hyphens).
 - `name` (string): display name; non-empty after trim.
-- `access`:  
-  - `{ "mode": "public" }`, or  
-  - `{ "mode": "protected", "publicUsername": "<slug-style>", "visitorPassword": "<plain password>" }`  
-  For protected mode, visitor password must meet app rules: at least 12 characters with upper, lower, number, and symbol **or** a generated-style passphrase of three hyphen-separated lowercase segments (each segment at least 4 letters). See repo `src/lib/presentation-password.ts` if details are needed. Note: switching a presentation to `{ "mode": "public" }` also makes any existing Shared Comments on that presentation readable to anyone with the link.
-- `files` (array, optional): default `[]`. Each item: `{ "path": "relative/path", "data": "<base64>", "contentType": "text/html" }` (contentType optional).
+- `access`:
+  - `{ "mode": "public" }`, or
+  - `{ "mode": "protected", "publicUsername": "<slug-style>", "visitorPassword": "<plain password>" }`
+  For protected mode, visitor password must meet app rules: at least 12 characters with upper, lower, number, and symbol **or** a generated-style passphrase of three hyphen-separated lowercase segments (each segment at least 4 letters). See repo `src/lib/presentation-password.ts` if details are needed.
+- `expiresAt` (string | null, optional): future ISO-8601 timestamp or `YYYY-MM-DD` date, or `null` for no expiration (omitting applies the site-wide default expiration setting).
+- `files` (array, optional on POST): default `[]` when omitted (explicit `null` returns `400`). Each item: `{ "path": "relative/path", "data": "<base64>", "contentType": "text/html" }` (contentType optional).
 
 ### PUT (update)
 
-Same as POST but **omit `slug`**; the slug is **only** in the URL path.
+Same as POST except **omit `slug`** (the slug is **only** in the URL path), **`access` is optional**, and **`files` is required**:
+
+- Omit `access` to preserve the presentation's existing public or password-protected settings.
+- Include `access` (`{ "mode": "public" }` or `{ "mode": "protected", ... }`) only when intentionally changing visitor access.
+- Passing explicit `"access": null` is rejected with `400`.
+- Omit `expiresAt` to preserve the presentation's existing expiration date; pass a future ISO-8601 timestamp / `YYYY-MM-DD` date to update it, or `"expiresAt": null` to clear expiration.
+- `files` must be an explicit array (omitting `files` or sending `"files": null` returns `400`). Send `"files": []` only when intentionally clearing all files under the slug.
 
 ## Files array rules
 
-- Paths are relative to `content/{slug}/` (e.g. `index.html`, `assets/logo.png`).
+- Paths are relative to `content/{slug}/` (e.g. `index.html`, `assets/logo.png`). Leading `/` characters are stripped during normalization, and backslashes are normalized to `/`.
 - No `..`, no absolute paths, and no reserved top-level `__comments` path segment (`__comments` or `__comments/...`); invalid paths return `400`.
-- When Shared Comments are enabled for a presentation in Admin, the Worker appends `/comments-bar.js` to top-level UTF-8 `text/html` documents (without `Content-Encoding` or `Content-Disposition: attachment`). If a deck sets a `<meta http-equiv="Content-Security-Policy">`, allow `'self'` in `script-src` and `connect-src`, plus `style-src 'unsafe-inline'` so the Shadow DOM comment bar and `/content/{slug}/__comments` API can load and style cleanly.
+- Path traversal segments (`.` or `..`), NUL bytes, empty paths, duplicate normalized paths in the same request, and full object keys (`content/{slug}/{path}`) exceeding **1,024 UTF-8 bytes** return `400`.
 - `data` is standard base64 for the raw file bytes. Empty string is allowed for a zero-byte object.
 - Optional `contentType` (string) is passed through to R2.
 
@@ -70,19 +77,21 @@ Same as POST but **omit `slug`**; the slug is **only** in the URL path.
 
 - At most **200** files per request.
 - Each decoded file **≤ 15 MiB**.
-- The Worker request body size limit may still cap very large single JSON payloads; split work or use smaller assets if requests fail.
+- Total decoded files **≤ 15 MiB** per request (and raw JSON request body **≤ 22 MiB**).
+- Full object key (`content/{slug}/{path}`) **≤ 1,024 UTF-8 bytes**.
+- Because each `PUT` replaces the entire deck, do not split files across multiple `PUT` calls; use smaller assets or upload individual files incrementally in the Admin UI (`/admin/presentations/{slug}`).
 
 ## HTTP responses
 
 | Status | Meaning |
 |--------|---------|
-| `201` | POST succeeded (`{ "ok": true, "slug", "name" }`). |
+| `201` | POST succeeded (`{ "ok": true, "slug", "name", "expiresAt" }`). |
 | `200` | PUT succeeded (same shape). |
 | `400` | Validation, bad path, bad base64, invalid JSON body. |
 | `401` | Missing or invalid Bearer token. |
 | `404` | PUT: unknown `slug`. |
 | `409` | POST: slug already exists. |
-| `413` | Decoded file too large. |
+| `413` | A decoded file, the decoded total, or the raw request body is over its limit. |
 | `415` | `Content-Type` is not `application/json`. |
 | `503` | `SKILL_API_TOKEN` not configured on the Worker. |
 
@@ -99,14 +108,16 @@ curl -sS -X POST "$ORIGIN/admin/api/v1/skill/presentations" \
   -d '{"slug":"my-deck","name":"My Deck","access":{"mode":"public"},"files":[]}'
 ```
 
-**Full replace:**
+**Full replace (preserving existing access and expiration settings):**
 
 ```bash
 curl -sS -X PUT "$ORIGIN/admin/api/v1/skill/presentations/my-deck" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"name":"My Deck","access":{"mode":"public"},"files":[{"path":"index.html","contentType":"text/html","data":"<BASE64_ENCODED_FILE_CONTENT>"}]}'
+  -d '{"name":"My Deck","files":[{"path":"index.html","contentType":"text/html","data":"<BASE64_ENCODED_FILE_CONTENT>"}]}'
 ```
+
+Include `"access": { "mode": "public" }` or `"access": { "mode": "protected", ... }` in the `PUT` body only if you want to change visitor access.
 
 ## Bundled Script: update_presentation.js
 
@@ -120,6 +131,7 @@ node skills/presentations-manager/scripts/update_presentation.js <slug> "<displa
 ```
 
 - If no file list is provided, it automatically uploads `index.html`, `favicon.svg`, and any `.png` files found in the current directory.
+- It omits `access` from the `PUT` payload so existing public or password-protected settings on the deck are preserved.
 - It requires `PRESENTATIONS_MANAGER_ORIGIN` and `PRESENTATIONS_SKILL_API_TOKEN` environment variables.
 
 ## Reference in repo
