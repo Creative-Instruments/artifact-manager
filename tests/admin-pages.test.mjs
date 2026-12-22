@@ -122,6 +122,11 @@ test('Middleware, AdminLayout, login, setup, settings, dashboard, and presentati
 		path.join(rootDir, 'src/pages/admin/api/v1/skill/presentations/index.ts'),
 		'utf8'
 	);
-	assert.match(skillCreateRoute, /loadDefaultExpirationSetting/);
-	assert.match(skillCreateRoute, /resolveDefaultExpirationTimestamp/);
+	assert.match(skillCreateRoute, /handleCreateSkillPresentation/);
+	const skillHandler = fs.readFileSync(
+		path.join(rootDir, 'src/lib/skill-presentations-handler.ts'),
+		'utf8'
+	);
+	assert.match(skillHandler, /loadDefaultExpirationSetting/);
+	assert.match(skillHandler, /resolveDefaultExpirationTimestamp/);
 });
